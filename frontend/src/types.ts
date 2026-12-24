@@ -1,0 +1,86 @@
+export type Role = "customer" | "restaurant" | "rider";
+
+export interface Actor {
+  id: string;
+  token: string;
+  role: Role;
+  capacity?: number;
+}
+
+export interface Sandbox {
+  riders: Actor[];
+  restaurants: Actor[];
+  customers: Actor[];
+  center: [number, number];
+}
+
+export interface OrderPayload {
+  restaurant_id: string;
+  total: number;
+  pickup_lat: number;
+  pickup_lng: number;
+  dropoff_lat: number;
+  dropoff_lng: number;
+}
+
+export interface OrderOut {
+  id: string;
+  status: string;
+  total: number;
+  customer_id: string;
+  restaurant_id: string;
+  rider_id: string | null;
+  payment_status: string;
+  eta_seconds: number | null;
+  surge_multiplier: number;
+  created_at: string;
+  updated_at: string;
+  delay_reason: string | null;
+  rider_location?: { lat: string | number; lng: string | number } | null;
+}
+
+export interface LocalOrder {
+  order: OrderOut;
+  payload: OrderPayload;
+  customer: Actor;
+  restaurant: Actor;
+  rider?: Actor;
+  idempotencyKey: string;
+}
+
+export interface Location {
+  lat: number;
+  lng: number;
+}
+
+export interface Offer {
+  offer_id: string;
+  order_id: string;
+}
+
+export interface ErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details: unknown | null;
+  };
+}
+
+export interface NetworkEntry {
+  id: string;
+  method: string;
+  path: string;
+  status: number | "SSE OPEN" | "SSE RETRY" | "NETWORK ERROR";
+  latency: number;
+  error?: string;
+  message?: string;
+  createdAt: number;
+}
+
+export const ORDER_STATUSES = [
+  "PLACED",
+  "ACCEPTED",
+  "READY",
+  "PICKED_UP",
+  "DELIVERED",
+] as const;
