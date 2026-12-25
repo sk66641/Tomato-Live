@@ -6,6 +6,11 @@ Redis 7.
 
 ## Architecture
 
+The repository separates the application into two folders:
+
+- `backend/`: FastAPI API, worker, migrations, tests, and Python configuration
+- `frontend/`: Vite/React console
+
 ```mermaid
 flowchart LR
   Client --> API[FastAPI API]
@@ -26,13 +31,14 @@ the API process for a single-service deployment.
 ## Quickstart
 
 ```sh
-cp .env.example .env
+cp backend/.env.example backend/.env
 docker compose up --build
 ```
 
 The local Compose API container applies database migrations before starting.
 The production Docker image does not run migrations at startup; run
-`alembic upgrade head` once as a release step before starting the API.
+`cd backend && alembic upgrade head` once as a release step before starting
+the API.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
 The local frontend is the sandbox console. Run it with
@@ -50,6 +56,12 @@ docker build -t tomato-live-frontend \
   --build-arg VITE_SUPABASE_URL=https://your-project.supabase.co \
   --build-arg VITE_SUPABASE_ANON_KEY=your-public-anon-key \
   ./frontend
+```
+
+Build the production API image with:
+
+```sh
+docker build -t tomato-live-backend ./backend
 ```
 
 The Supabase anon key is public; do not put Supabase service-role credentials,
@@ -92,6 +104,7 @@ same-origin API routing are accepted.
 Tests use an in-memory SQLite database for fast service-level verification:
 
 ```sh
+cd backend
 pip install -e '.[test]'
 pytest
 ```
@@ -99,7 +112,8 @@ pytest
 In development, local evaluation tokens are enabled only when
 `ENABLE_EVAL_HOOKS=true`. Staging and production use Supabase JWT verification.
 
-The moving-rider/payment/dispatch simulator is `python scripts/simulate.py`.
+The moving-rider/payment/dispatch simulator is
+`cd backend && python scripts/simulate.py`.
 For local webhook demonstrations only, `VITE_WEBHOOK_SECRET` may be set in
 `frontend/.env.local` and must match the backend `WEBHOOK_SECRET`. This legacy
 simulator is development-only; never use its secret as a production payment

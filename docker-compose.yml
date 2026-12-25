@@ -1,5 +1,3 @@
-name: tomatolive
-
 services:
   frontend:
     profiles: ["frontend"]
@@ -14,9 +12,9 @@ services:
       api:
         condition: service_healthy
   api:
-    build: .
+    build: ./backend
     command: ["python", "-m", "app.entrypoint"]
-    env_file: .env
+    env_file: ./backend/.env
     environment:
       APP_ENV: ${APP_ENV:-development}
     ports:
@@ -32,9 +30,9 @@ services:
       timeout: 3s
       retries: 10
   worker:
-    build: .
+    build: ./backend
     command: ["python", "-m", "app.worker"]
-    env_file: .env
+    env_file: ./backend/.env
     environment:
       APP_ENV: ${APP_ENV:-development}
     restart: unless-stopped
