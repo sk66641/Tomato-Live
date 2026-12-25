@@ -41,6 +41,8 @@ The production Docker image does not run migrations at startup; run
 the API.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
+The API root and `/health` endpoint return service status and can be used for
+Render health checks.
 The local frontend is the sandbox console. Run it with
 `docker compose --profile frontend up --build`, or start Vite with
 `cd frontend && npm install && npm run dev`.

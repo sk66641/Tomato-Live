@@ -10,13 +10,17 @@ from app.core.config import settings
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not settings.rate_limit_enabled or (
-            settings.rate_limit_eval_bypass
-            and (
-                request.url.path.startswith("/api/eval/")
-                or (
-                    settings.enable_eval_hooks
-                    and request.headers.get("X-Eval-Load-Test") == "true"
+        if (
+            request.url.path in {"/", "/health"}
+            or not settings.rate_limit_enabled
+            or (
+                settings.rate_limit_eval_bypass
+                and (
+                    request.url.path.startswith("/api/eval/")
+                    or (
+                        settings.enable_eval_hooks
+                        and request.headers.get("X-Eval-Load-Test") == "true"
+                    )
                 )
             )
         ):

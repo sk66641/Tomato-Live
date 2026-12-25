@@ -86,6 +86,11 @@ for route in (
     app.include_router(route)
 
 
+@app.get("/")
+async def root():
+    return {"service": "Tomato Live API", "status": "ok"}
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
