@@ -660,28 +660,18 @@ button { color: inherit; }
   color: var(--text-primary);
 }
 .production-error { color: var(--red); }
-.evaluation-mode-banner {
-  padding: 12px 16px;
-  border: 1px solid rgba(229, 72, 77, .35);
-  border-radius: 10px;
-  color: var(--text-primary);
-  background: linear-gradient(100deg, rgba(229, 72, 77, .15), rgba(229, 72, 77, .05));
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: .035em;
-}
-.evaluation-info {
+.payment-test-note {
   margin: 0;
   padding: 11px 13px;
   border-radius: 8px;
   background: var(--elevated);
 }
-.evaluation-metrics {
+.dashboard-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 12px;
 }
-.evaluation-metrics > div {
+.dashboard-metrics > div {
   display: grid;
   gap: 6px;
   padding: 14px;
@@ -689,9 +679,9 @@ button { color: inherit; }
   border-radius: 9px;
   background: var(--elevated);
 }
-.evaluation-metrics small { color: var(--text-muted); }
-.evaluation-metrics strong { font-size: 19px; }
-.evaluation-order-label {
+.dashboard-metrics small { color: var(--text-muted); }
+.dashboard-metrics strong { font-size: 19px; }
+.test-payment-label {
   color: #e8797d;
   font-size: 10px;
   font-weight: 700;

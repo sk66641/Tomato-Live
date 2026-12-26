@@ -92,7 +92,7 @@ interface RazorpayOrder {
   order_id: string;
   amount: number;
   currency: "INR";
-  evaluation_access?: boolean;
+  simulated?: boolean;
 }
 
 interface RazorpayCheckoutResult {
@@ -340,9 +340,9 @@ export default function ProductionApp() {
         headers: authHeaders(token, "admin"),
       }),
   });
-  const evaluationRidersQuery = useQuery({
-    queryKey: ["evaluation-riders", token],
-    enabled: Boolean(user?.evaluation_access && selectedWorkspace === "admin"),
+  const adminRidersQuery = useQuery({
+    queryKey: ["admin-riders", token],
+    enabled: Boolean(user && selectedWorkspace === "admin"),
     queryFn: () =>
       apiRequest<RiderProfile[]>("/api/admin/riders", {
         headers: authHeaders(token, "admin"),
@@ -674,7 +674,7 @@ export default function ProductionApp() {
         },
       );
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
-      setNotice("Evaluation payment complete — no real payment was taken.");
+      setNotice("Test payment complete; no money was charged.");
       return;
     }
     await loadRazorpay();
@@ -850,8 +850,8 @@ export default function ProductionApp() {
       await queryClient.invalidateQueries({ queryKey: ["evaluation-users", token] });
       setNotice(
         evaluationParticipant.is_active
-          ? "Evaluation account disabled."
-          : "Evaluation account re-enabled.",
+          ? "Account access disabled."
+          : "Account access re-enabled.",
       );
     } catch (error) {
       setNotice(describeError(error));
@@ -871,8 +871,8 @@ export default function ProductionApp() {
       await queryClient.invalidateQueries({ queryKey: ["restaurants"] });
       setNotice(
         restaurant.is_active
-          ? "Evaluation restaurant deactivated."
-          : "Evaluation restaurant activated.",
+          ? "Restaurant deactivated."
+          : "Restaurant activated.",
       );
     } catch (error) {
       setNotice(describeError(error));
@@ -889,8 +889,8 @@ export default function ProductionApp() {
           body: JSON.stringify({ is_active: !rider.is_active }),
         },
       );
-      await queryClient.invalidateQueries({ queryKey: ["evaluation-riders", token] });
-      setNotice(rider.is_active ? "Evaluation delivery partner disabled." : "Evaluation delivery partner enabled.");
+      await queryClient.invalidateQueries({ queryKey: ["admin-riders", token] });
+      setNotice(rider.is_active ? "Delivery partner disabled." : "Delivery partner enabled.");
     } catch (error) {
       setNotice(describeError(error));
     }
@@ -1281,8 +1281,12 @@ export default function ProductionApp() {
   if (selectedWorkspace === "admin" && adminApplicationsQuery.isLoading) {
     return <main className="production-shell"><p>Loading administrator tools…</p></main>;
   }
-  if (selectedWorkspace === "admin" && user.evaluation_access && evaluationParticipantsQuery.isLoading) {
-    return <main className="production-shell"><p>Loading evaluation administration…</p></main>;
+  if (
+    selectedWorkspace === "admin" &&
+    ((user.evaluation_access && evaluationParticipantsQuery.isLoading) ||
+      adminRidersQuery.isLoading)
+  ) {
+    return <main className="production-shell"><p>Loading administrator tools…</p></main>;
   }
 
   const orders = ordersQuery.data ?? [];
@@ -1325,18 +1329,12 @@ export default function ProductionApp() {
       </header>
 
       {notice && <p className="production-notice" role="status">{notice}</p>}
-      {user.evaluation_access && (
-        <p className="evaluation-mode-banner" role="status">
-          OPEN EVALUATION · Isolated data · Simulated payments · No real deliveries
-        </p>
-      )}
-
       {customerOrders && (
         <section className="production-card">
           <h2>Place an order</h2>
           {user.evaluation_access && (
-            <p className="evaluation-info">
-              Seeded evaluation restaurants and menus. Checkout is simulated and never charges money.
+            <p className="payment-test-note">
+              Test checkout only. No real payment will be taken.
             </p>
           )}
           <form className="production-form" onSubmit={placeOrder}>
@@ -1398,7 +1396,7 @@ export default function ProductionApp() {
         <>
           <section className="production-card">
             <h2>Restaurant dashboard</h2>
-            <div className="evaluation-metrics">
+            <div className="dashboard-metrics">
               <div><small>Incoming</small><strong>{orders.filter((order) => order.status === "PLACED").length}</strong></div>
               <div><small>In preparation</small><strong>{orders.filter((order) => ["ACCEPTED", "READY"].includes(order.status)).length}</strong></div>
               <div><small>Paid order total</small><strong>{currency(paidOrderTotal)}</strong></div>
@@ -1605,7 +1603,7 @@ export default function ProductionApp() {
         <>
           <section className="production-card">
             <h2>Delivery dashboard</h2>
-            <div className="evaluation-metrics">
+            <div className="dashboard-metrics">
               <div><small>Active deliveries</small><strong>{activeRiderOrders.length}</strong></div>
               <div><small>Completed deliveries</small><strong>{completedRiderOrders.length}</strong></div>
               <div><small>Available offers</small><strong>{riderOffersQuery.data?.offers.length ?? 0}</strong></div>
@@ -1651,21 +1649,17 @@ export default function ProductionApp() {
 
       {selectedWorkspace === "admin" && (
         <>
+          <section className="production-card">
+            <h2>Administrator dashboard</h2>
+            <div className="dashboard-metrics">
+              <div><small>Restaurants</small><strong>{restaurants.length}</strong></div>
+              <div><small>Orders</small><strong>{orders.length}</strong></div>
+              <div><small>Paid order total</small><strong>{currency(paidOrderTotal)}</strong></div>
+            </div>
+          </section>
           {user.evaluation_access && (
             <section className="production-card">
-              <h2>Evaluation administration overview</h2>
-              <div className="evaluation-metrics">
-                <div><small>Evaluation users</small><strong>{evaluationParticipantsQuery.data?.length ?? 0}</strong></div>
-                <div><small>Restaurants</small><strong>{restaurants.length}</strong></div>
-                <div><small>Orders</small><strong>{orders.length}</strong></div>
-                <div><small>Paid evaluation total</small><strong>{currency(paidOrderTotal)}</strong></div>
-              </div>
-            </section>
-          )}
-          {user.evaluation_access && (
-            <section className="production-card">
-              <h2>Evaluation users</h2>
-              <p>Participants are anonymized and stored only in the isolated evaluation database.</p>
+              <h2>User access</h2>
               {evaluationParticipantsQuery.isError && (
                 <p className="production-error" role="alert">
                   {describeError(evaluationParticipantsQuery.error)}
@@ -1674,7 +1668,7 @@ export default function ProductionApp() {
               {(evaluationParticipantsQuery.data ?? []).map((evaluationParticipant) => (
                 <div className="production-row" key={evaluationParticipant.id}>
                   <div>
-                    <strong>{evaluationParticipant.display_name}</strong>
+                    <strong>Account {evaluationParticipant.id.slice(0, 8)}</strong>
                     <small>
                       Joined {new Date(evaluationParticipant.created_at).toLocaleDateString()} ·{" "}
                       {evaluationParticipant.is_active ? "Active" : "Disabled"}
@@ -1684,7 +1678,7 @@ export default function ProductionApp() {
                     className={evaluationParticipant.is_active ? "btn btn--danger" : "btn btn--secondary"}
                     onClick={() => void setEvaluationParticipantActive(evaluationParticipant)}
                   >
-                    {evaluationParticipant.is_active ? "Disable evaluation access" : "Re-enable"}
+                    {evaluationParticipant.is_active ? "Disable access" : "Re-enable access"}
                   </button>
                 </div>
               ))}
@@ -1692,7 +1686,7 @@ export default function ProductionApp() {
           )}
           {!user.evaluation_access && (
             <section className="production-card">
-              <h2>Workspace applications</h2>
+              <h2>User access</h2>
               {(adminApplicationsQuery.data ?? []).length === 0 ? (
                 <p>No workspace applications yet.</p>
               ) : (
@@ -1737,22 +1731,17 @@ export default function ProductionApp() {
               )}
             </section>
           )}
-          {user.evaluation_access && (
-            <section className="production-card">
-              <h2>Evaluation orders and deliveries</h2>
-              <OrderList
-                orders={orders}
-                onStatus={updateOrderStatus}
-                actions={() => []}
-              />
-            </section>
-          )}
           <section className="production-card">
-            <h2>{user.evaluation_access ? "Manage restaurants" : "Add restaurant"}</h2>
-            {!user.evaluation_access && (
-              <p>Restaurant ID must be the Supabase user UUID assigned the restaurant role.</p>
-            )}
-            {user.evaluation_access && restaurants.map((restaurant) => (
+            <h2>Orders and deliveries</h2>
+            <OrderList
+              orders={orders}
+              onStatus={updateOrderStatus}
+              actions={() => []}
+            />
+          </section>
+          <section className="production-card">
+            <h2>Restaurants</h2>
+            {restaurants.map((restaurant) => (
               <div className="production-row" key={restaurant.id}>
                 <span>{restaurant.name} · {restaurant.is_active ? "Active" : "Inactive"}</span>
                 <button
@@ -1834,11 +1823,8 @@ export default function ProductionApp() {
             )}
           </section>
           <section className="production-card">
-            <h2>{user.evaluation_access ? "Delivery partners" : "Provision rider"}</h2>
-            {!user.evaluation_access && (
-              <p>Rider ID must be the Supabase user UUID assigned the rider role.</p>
-            )}
-            {user.evaluation_access && (evaluationRidersQuery.data ?? []).map((rider) => (
+            <h2>Delivery partners</h2>
+            {(adminRidersQuery.data ?? []).map((rider) => (
               <div className="production-row" key={rider.id}>
                 <span>
                   {rider.id} · capacity {rider.capacity} · {rider.active_order_count} active ·{" "}
@@ -1907,7 +1893,7 @@ function OrderList({
           <div>
             <strong>Order {order.id.slice(0, 8)}</strong>
             <span>{order.status} · {order.payment_status} · {currency(order.total)}</span>
-            {order.is_evaluation && <small className="evaluation-order-label">Evaluation TRANSACTION · no money charged</small>}
+            {order.is_evaluation && <small className="test-payment-label">Test payment · no money charged</small>}
             <small>{new Date(order.created_at).toLocaleString()}</small>
           </div>
           <div className="production-actions">

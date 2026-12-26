@@ -54,9 +54,10 @@ existing tables or data.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
 The API root and `/health` endpoint return service status and can be used for
-Render health checks.
-The local frontend is the sandbox console. Run it with
-`docker compose --profile frontend up --build`, or start Vite with
+Render health checks. The frontend uses the same Customer, Restaurant,
+Delivery Partner, and Admin application in development and production. Configure
+`VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`, then run
+it with `docker compose --profile frontend up --build` or
 `cd frontend && npm install && npm run dev`.
 
 ## Production setup
@@ -202,6 +203,15 @@ API, migrations, and evaluation-user registry use `DATABASE_URL`; Redis uses
 same Render workspace and region, and use their **Internal** connection URLs.
 If they cannot share Render's private network, use the database's **External**
 URL and verify its access controls.
+
+If the API reports `column orders.is_demo does not exist`, the running API
+revision is older than the database schema: migration `0005_open_evaluation`
+renames that column to `is_evaluation`. Deploy the API and migrations from the
+same commit, and check `python -m alembic current` reports
+`0005_open_evaluation (head)`. Do not add the old column or downgrade the
+database to silence an API process still running older code. Check for other
+Render services or workers pointed at the same database that may still run an
+older image.
 
 Set `CORS_ORIGINS` to the exact deployed frontend origin, for example
 `https://your-frontend.onrender.com`, then redeploy the API. In the browser,
