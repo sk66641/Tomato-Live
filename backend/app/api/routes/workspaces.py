@@ -77,7 +77,7 @@ async def list_my_applications(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         return []
     applications = await db.scalars(
         select(WorkspaceApplication)
@@ -97,9 +97,9 @@ async def apply_for_restaurant(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         raise HTTPException(
-            status_code=404, detail="Workspace applications are disabled in demo mode"
+            status_code=404, detail="Workspace applications are disabled in evaluation mode"
         )
     if "restaurant" in user["roles"]:
         raise HTTPException(
@@ -123,9 +123,9 @@ async def apply_for_rider(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         raise HTTPException(
-            status_code=404, detail="Workspace applications are disabled in demo mode"
+            status_code=404, detail="Workspace applications are disabled in evaluation mode"
         )
     if "rider" in user["roles"]:
         raise HTTPException(
@@ -147,7 +147,7 @@ async def list_applications(
     _user: UserContext = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         return []
     query = select(WorkspaceApplication)
     if status is not None:
@@ -168,9 +168,9 @@ async def review_application(
     user: UserContext = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         raise HTTPException(
-            status_code=404, detail="Workspace approvals are disabled in demo mode"
+            status_code=404, detail="Workspace approvals are disabled in evaluation mode"
         )
     application = await db.scalar(
         select(WorkspaceApplication)

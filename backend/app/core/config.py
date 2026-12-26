@@ -11,9 +11,7 @@ class Settings(BaseSettings):
     app_env: Literal["development", "staging", "production"] = "development"
     database_url: str = "sqlite+aiosqlite:///./tomato.db"
     redis_url: str = "redis://localhost:6379/0"
-    demo_mode: bool = False
-    demo_database_url: str | None = None
-    demo_redis_url: str | None = None
+    open_evaluation: bool = False
     jwt_secret: str = "development-only-change-me-use-at-least-32-bytes"
     jwt_algorithm: str = "HS256"
     webhook_secret: str = "whsec_aiopen_r2_test"
@@ -40,75 +38,36 @@ class Settings(BaseSettings):
 
     @property
     def active_database_url(self) -> str:
-        if self.demo_mode:
-            return self.demo_database_url or self.database_url
         return self.database_url
 
     @property
     def active_redis_url(self) -> str:
-        if self.demo_mode:
-            return self.demo_redis_url or self.redis_url
         return self.redis_url
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> Self:
         problems = []
-        if self.demo_mode:
+        if self.open_evaluation:
+            if self.app_env == "production":
+                problems.append("OPEN_EVALUATION must not be enabled in production")
             if self.app_env != "development" and (
                 len(self.jwt_secret.encode()) < 32
                 or self.jwt_secret == "development-only-change-me-use-at-least-32-bytes"
             ):
                 problems.append(
                     "JWT_SECRET must be a non-default secret of at least 32 bytes "
-                    "when demo mode is enabled"
+                    "when open evaluation is enabled"
                 )
-            if bool(self.demo_database_url) != bool(self.demo_redis_url):
+            if self.razorpay_key_id and not self.razorpay_key_id.startswith(
+                "rzp_test_"
+            ):
                 problems.append(
-                    "DEMO_DATABASE_URL and DEMO_REDIS_URL must both be set or "
-                    "both be empty to reuse DATABASE_URL and REDIS_URL"
+                    "OPEN_EVALUATION only permits Razorpay test credentials"
                 )
-            elif self.demo_database_url and self.demo_redis_url:
-                live_database = urlparse(self.database_url)
-                demo_database = urlparse(self.demo_database_url)
-                same_database = (
-                    live_database.hostname == demo_database.hostname
-                    and live_database.port == demo_database.port
-                    and live_database.path == demo_database.path
-                )
-
-                live_redis = urlparse(self.redis_url)
-                demo_redis = urlparse(self.demo_redis_url)
-                same_redis = (
-                    live_redis.hostname == demo_redis.hostname
-                    and live_redis.port == demo_redis.port
-                    and live_redis.path == demo_redis.path
-                )
-                if same_database != same_redis:
-                    problems.append(
-                        "Demo database and Redis overrides must either both reuse "
-                        "the primary URLs or both point to separate demo services"
-                    )
-                if self.app_env != "development" and (
-                    not self.demo_database_url.startswith("postgresql+asyncpg://")
-                    or not demo_database.hostname
-                ):
-                    problems.append(
-                        "DEMO_DATABASE_URL must use postgresql+asyncpg outside development"
-                    )
-                if self.app_env != "development" and (
-                    demo_redis.scheme not in {"redis", "rediss"}
-                    or not demo_redis.hostname
-                    or demo_redis.hostname in {"localhost", "127.0.0.1", "::1"}
-                ):
-                    problems.append(
-                        "DEMO_REDIS_URL must use a remote Redis service outside development"
-                    )
-            if self.razorpay_key_id and not self.razorpay_key_id.startswith("rzp_test_"):
-                problems.append("DEMO_MODE only permits Razorpay test credentials")
 
         if self.app_env == "development":
             if problems:
-                raise ValueError("Invalid demo configuration: " + "; ".join(problems))
+                raise ValueError("Invalid evaluation configuration: " + "; ".join(problems))
             return self
 
         database = urlparse(self.database_url)
@@ -138,7 +97,7 @@ class Settings(BaseSettings):
             problems.append("SUPABASE_URL must be an HTTPS project URL")
         if not self.supabase_jwt_audience:
             problems.append("SUPABASE_JWT_AUDIENCE is required")
-        if not self.demo_mode:
+        if not self.open_evaluation:
             key_prefix = "rzp_live_" if self.app_env == "production" else "rzp_test_"
             if not self.razorpay_key_id or not self.razorpay_key_id.startswith(key_prefix):
                 problems.append(f"RAZORPAY_KEY_ID must start with {key_prefix}")

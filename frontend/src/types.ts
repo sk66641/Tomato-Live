@@ -17,7 +17,7 @@ export interface WorkspaceApplication {
   updated_at: string;
 }
 
-export interface DemoUser {
+export interface EvaluationParticipant {
   id: string;
   display_name: string;
   is_active: boolean;
@@ -63,7 +63,7 @@ export interface OrderOut {
   restaurant_id: string;
   rider_id: string | null;
   payment_status: string;
-  is_demo: boolean;
+  is_evaluation: boolean;
   eta_seconds: number | null;
   surge_multiplier: number;
   created_at: string;

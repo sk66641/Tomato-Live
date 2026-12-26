@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.routes import (
     auth,
     catalog,
-    demo,
+    evaluation,
     eval,
     orders,
     payments,
@@ -35,8 +35,8 @@ from app.services.location_service import store_location
 logger = logging.getLogger(__name__)
 
 
-async def maintain_demo_rider_presence(redis) -> None:
-    from app.core.demo import DEMO_LOCATION, DEMO_RIDER_ID
+async def maintain_evaluation_rider_presence(redis) -> None:
+    from app.core.evaluation import EVALUATION_LOCATION, EVALUATION_RIDER_ID
 
     while True:
         try:
@@ -44,12 +44,12 @@ async def maintain_demo_rider_presence(redis) -> None:
                 await store_location(
                     redis,
                     db,
-                    DEMO_RIDER_ID,
-                    DEMO_LOCATION[0],
-                    DEMO_LOCATION[1],
+                    EVALUATION_RIDER_ID,
+                    EVALUATION_LOCATION[0],
+                    EVALUATION_LOCATION[1],
                 )
         except (SQLAlchemyError, OSError):
-            logger.exception("Demo rider heartbeat failed; retrying in 5 seconds")
+            logger.exception("Evaluation rider heartbeat failed; retrying in 5 seconds")
             await asyncio.sleep(5)
         else:
             await asyncio.sleep(30)
@@ -63,10 +63,12 @@ async def lifespan(app: FastAPI):
     app.state.redis = redis
     app.state.session_factory = SessionLocal
     worker_task = None
-    demo_presence_task = None
-    if settings.demo_mode:
+    evaluation_presence_task = None
+    if settings.open_evaluation:
         worker_task = asyncio.create_task(worker_loop(SessionLocal, redis))
-        demo_presence_task = asyncio.create_task(maintain_demo_rider_presence(redis))
+        evaluation_presence_task = asyncio.create_task(
+            maintain_evaluation_rider_presence(redis)
+        )
     elif settings.run_embedded_worker:
         worker_task = asyncio.create_task(worker_loop(SessionLocal, redis))
     yield
@@ -76,10 +78,10 @@ async def lifespan(app: FastAPI):
             await worker_task
         except asyncio.CancelledError:
             pass
-    if demo_presence_task:
-        demo_presence_task.cancel()
+    if evaluation_presence_task:
+        evaluation_presence_task.cancel()
         try:
-            await demo_presence_task
+            await evaluation_presence_task
         except asyncio.CancelledError:
             pass
     await redis.aclose()
@@ -120,7 +122,7 @@ app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 for route in (
     auth.router,
-    demo.router,
+    evaluation.router,
     catalog.router,
     catalog.admin_router,
     workspaces.router,

@@ -30,7 +30,7 @@ class OrderOut(BaseModel):
     restaurant_id: str
     rider_id: str | None
     payment_status: str
-    is_demo: bool
+    is_evaluation: bool
     eta_seconds: int | None
     surge_multiplier: float
     created_at: datetime
@@ -144,7 +144,7 @@ class WorkspaceApplicationReview(BaseModel):
     review_notes: str | None = Field(default=None, max_length=1000)
 
 
-class DemoUserOut(BaseModel):
+class EvaluationParticipantOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -154,7 +154,7 @@ class DemoUserOut(BaseModel):
     last_seen_at: datetime
 
 
-class DemoUserUpdate(BaseModel):
+class EvaluationParticipantUpdate(BaseModel):
     is_active: bool
 
 

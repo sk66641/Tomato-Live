@@ -18,7 +18,7 @@ import {
 } from "./client";
 import { supabase } from "./supabase";
 import type {
-  DemoUser,
+  EvaluationParticipant,
   OrderOut,
   RiderProfile,
   Workspace,
@@ -29,8 +29,8 @@ interface CurrentUser {
   id: string;
   role: "customer" | "restaurant" | "rider" | "admin";
   roles: Workspace[];
-  demo_mode?: boolean;
-  demo_workspace_ids?: Record<Workspace, string>;
+  evaluation_access?: boolean;
+  evaluation_workspace_ids?: Record<Workspace, string>;
 }
 
 interface Restaurant {
@@ -92,7 +92,7 @@ interface RazorpayOrder {
   order_id: string;
   amount: number;
   currency: "INR";
-  demo_mode?: boolean;
+  evaluation_access?: boolean;
 }
 
 interface RazorpayCheckoutResult {
@@ -247,12 +247,12 @@ export default function ProductionApp() {
   });
   const user = userQuery.data;
   const activeUserId =
-    user?.demo_mode && selectedWorkspace
-      ? user.demo_workspace_ids?.[selectedWorkspace] ?? user.id
+    user?.evaluation_access && selectedWorkspace
+      ? user.evaluation_workspace_ids?.[selectedWorkspace] ?? user.id
       : user?.id;
   const applicationsQuery = useQuery({
     queryKey: ["workspace-applications", token],
-    enabled: Boolean(user && !user.demo_mode),
+    enabled: Boolean(user && !user.evaluation_access),
     refetchInterval: 10000,
     queryFn: () =>
       apiRequest<WorkspaceApplication[]>("/api/workspace-applications/mine", {
@@ -262,7 +262,7 @@ export default function ProductionApp() {
   const applications = applicationsQuery.data ?? [];
   const adminApplicationsQuery = useQuery({
     queryKey: ["admin-workspace-applications", token],
-    enabled: Boolean(user && !user.demo_mode && selectedWorkspace === "admin"),
+    enabled: Boolean(user && !user.evaluation_access && selectedWorkspace === "admin"),
     queryFn: () =>
       apiRequest<WorkspaceApplication[]>("/api/admin/workspace-applications", {
         headers: authHeaders(token, "admin"),
@@ -332,17 +332,17 @@ export default function ProductionApp() {
       ),
     refetchInterval: 5000,
   });
-  const demoUsersQuery = useQuery({
-    queryKey: ["demo-users", token],
-    enabled: Boolean(user?.demo_mode && selectedWorkspace === "admin"),
+  const evaluationParticipantsQuery = useQuery({
+    queryKey: ["evaluation-users", token],
+    enabled: Boolean(user?.evaluation_access && selectedWorkspace === "admin"),
     queryFn: () =>
-      apiRequest<DemoUser[]>("/api/admin/demo-users", {
+      apiRequest<EvaluationParticipant[]>("/api/admin/evaluation-participants", {
         headers: authHeaders(token, "admin"),
       }),
   });
-  const demoRidersQuery = useQuery({
-    queryKey: ["demo-riders", token],
-    enabled: Boolean(user?.demo_mode && selectedWorkspace === "admin"),
+  const evaluationRidersQuery = useQuery({
+    queryKey: ["evaluation-riders", token],
+    enabled: Boolean(user?.evaluation_access && selectedWorkspace === "admin"),
     queryFn: () =>
       apiRequest<RiderProfile[]>("/api/admin/riders", {
         headers: authHeaders(token, "admin"),
@@ -664,9 +664,9 @@ export default function ProductionApp() {
         body: JSON.stringify({ order_id: order.id }),
       },
     );
-    if (user?.demo_mode) {
-      await apiRequest<{ paid: boolean; demo_mode: boolean }>(
-        "/api/payments/demo/complete",
+    if (user?.evaluation_access) {
+      await apiRequest<{ paid: boolean; simulated: boolean }>(
+        "/api/payments/evaluation/complete",
         {
           method: "POST",
           headers: authHeaders(currentSession.access_token, "customer"),
@@ -674,7 +674,7 @@ export default function ProductionApp() {
         },
       );
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
-      setNotice("Demo payment complete — no real payment was taken.");
+      setNotice("Evaluation payment complete — no real payment was taken.");
       return;
     }
     await loadRazorpay();
@@ -837,21 +837,21 @@ export default function ProductionApp() {
     }
   }
 
-  async function setDemoUserActive(demoUser: DemoUser) {
+  async function setEvaluationParticipantActive(evaluationParticipant: EvaluationParticipant) {
     try {
-      await apiRequest<DemoUser>(
-        `/api/admin/demo-users/${encodeURIComponent(demoUser.id)}`,
+      await apiRequest<EvaluationParticipant>(
+        `/api/admin/evaluation-participants/${encodeURIComponent(evaluationParticipant.id)}`,
         {
           method: "PATCH",
           headers: authHeaders(token, "admin"),
-          body: JSON.stringify({ is_active: !demoUser.is_active }),
+          body: JSON.stringify({ is_active: !evaluationParticipant.is_active }),
         },
       );
-      await queryClient.invalidateQueries({ queryKey: ["demo-users", token] });
+      await queryClient.invalidateQueries({ queryKey: ["evaluation-users", token] });
       setNotice(
-        demoUser.is_active
-          ? "Demo account disabled."
-          : "Demo account re-enabled.",
+        evaluationParticipant.is_active
+          ? "Evaluation account disabled."
+          : "Evaluation account re-enabled.",
       );
     } catch (error) {
       setNotice(describeError(error));
@@ -871,15 +871,15 @@ export default function ProductionApp() {
       await queryClient.invalidateQueries({ queryKey: ["restaurants"] });
       setNotice(
         restaurant.is_active
-          ? "Demo restaurant deactivated."
-          : "Demo restaurant activated.",
+          ? "Evaluation restaurant deactivated."
+          : "Evaluation restaurant activated.",
       );
     } catch (error) {
       setNotice(describeError(error));
     }
   }
 
-  async function setDemoRiderActive(rider: RiderProfile) {
+  async function setEvaluationRiderActive(rider: RiderProfile) {
     try {
       await apiRequest(
         `/api/admin/riders/${encodeURIComponent(rider.id)}`,
@@ -889,8 +889,8 @@ export default function ProductionApp() {
           body: JSON.stringify({ is_active: !rider.is_active }),
         },
       );
-      await queryClient.invalidateQueries({ queryKey: ["demo-riders", token] });
-      setNotice(rider.is_active ? "Demo delivery partner disabled." : "Demo delivery partner enabled.");
+      await queryClient.invalidateQueries({ queryKey: ["evaluation-riders", token] });
+      setNotice(rider.is_active ? "Evaluation delivery partner disabled." : "Evaluation delivery partner enabled.");
     } catch (error) {
       setNotice(describeError(error));
     }
@@ -1029,7 +1029,7 @@ export default function ProductionApp() {
         description: "View available deliveries, accept orders and update delivery status.",
         icon: Bike,
       },
-      ...(user.demo_mode || user.roles.includes("admin")
+      ...(user.evaluation_access || user.roles.includes("admin")
         ? [{
             workspace: "admin" as const,
             title: "Administrator",
@@ -1281,8 +1281,8 @@ export default function ProductionApp() {
   if (selectedWorkspace === "admin" && adminApplicationsQuery.isLoading) {
     return <main className="production-shell"><p>Loading administrator tools…</p></main>;
   }
-  if (selectedWorkspace === "admin" && user.demo_mode && demoUsersQuery.isLoading) {
-    return <main className="production-shell"><p>Loading demo administration…</p></main>;
+  if (selectedWorkspace === "admin" && user.evaluation_access && evaluationParticipantsQuery.isLoading) {
+    return <main className="production-shell"><p>Loading evaluation administration…</p></main>;
   }
 
   const orders = ordersQuery.data ?? [];
@@ -1325,18 +1325,18 @@ export default function ProductionApp() {
       </header>
 
       {notice && <p className="production-notice" role="status">{notice}</p>}
-      {user.demo_mode && (
-        <p className="demo-mode-banner" role="status">
-          DEMO MODE · Isolated demo data · Payments are simulated · No real deliveries
+      {user.evaluation_access && (
+        <p className="evaluation-mode-banner" role="status">
+          OPEN EVALUATION · Isolated data · Simulated payments · No real deliveries
         </p>
       )}
 
       {customerOrders && (
         <section className="production-card">
           <h2>Place an order</h2>
-          {user.demo_mode && (
-            <p className="demo-info">
-              Seeded demo restaurants and menus. Checkout is simulated and never charges money.
+          {user.evaluation_access && (
+            <p className="evaluation-info">
+              Seeded evaluation restaurants and menus. Checkout is simulated and never charges money.
             </p>
           )}
           <form className="production-form" onSubmit={placeOrder}>
@@ -1398,7 +1398,7 @@ export default function ProductionApp() {
         <>
           <section className="production-card">
             <h2>Restaurant dashboard</h2>
-            <div className="demo-metrics">
+            <div className="evaluation-metrics">
               <div><small>Incoming</small><strong>{orders.filter((order) => order.status === "PLACED").length}</strong></div>
               <div><small>In preparation</small><strong>{orders.filter((order) => ["ACCEPTED", "READY"].includes(order.status)).length}</strong></div>
               <div><small>Paid order total</small><strong>{currency(paidOrderTotal)}</strong></div>
@@ -1605,7 +1605,7 @@ export default function ProductionApp() {
         <>
           <section className="production-card">
             <h2>Delivery dashboard</h2>
-            <div className="demo-metrics">
+            <div className="evaluation-metrics">
               <div><small>Active deliveries</small><strong>{activeRiderOrders.length}</strong></div>
               <div><small>Completed deliveries</small><strong>{completedRiderOrders.length}</strong></div>
               <div><small>Available offers</small><strong>{riderOffersQuery.data?.offers.length ?? 0}</strong></div>
@@ -1651,46 +1651,46 @@ export default function ProductionApp() {
 
       {selectedWorkspace === "admin" && (
         <>
-          {user.demo_mode && (
+          {user.evaluation_access && (
             <section className="production-card">
-              <h2>Demo administration overview</h2>
-              <div className="demo-metrics">
-                <div><small>Demo users</small><strong>{demoUsersQuery.data?.length ?? 0}</strong></div>
+              <h2>Evaluation administration overview</h2>
+              <div className="evaluation-metrics">
+                <div><small>Evaluation users</small><strong>{evaluationParticipantsQuery.data?.length ?? 0}</strong></div>
                 <div><small>Restaurants</small><strong>{restaurants.length}</strong></div>
                 <div><small>Orders</small><strong>{orders.length}</strong></div>
-                <div><small>Paid demo total</small><strong>{currency(paidOrderTotal)}</strong></div>
+                <div><small>Paid evaluation total</small><strong>{currency(paidOrderTotal)}</strong></div>
               </div>
             </section>
           )}
-          {user.demo_mode && (
+          {user.evaluation_access && (
             <section className="production-card">
-              <h2>Demo users</h2>
-              <p>Participants are anonymized and stored only in the isolated demo database.</p>
-              {demoUsersQuery.isError && (
+              <h2>Evaluation users</h2>
+              <p>Participants are anonymized and stored only in the isolated evaluation database.</p>
+              {evaluationParticipantsQuery.isError && (
                 <p className="production-error" role="alert">
-                  {describeError(demoUsersQuery.error)}
+                  {describeError(evaluationParticipantsQuery.error)}
                 </p>
               )}
-              {(demoUsersQuery.data ?? []).map((demoUser) => (
-                <div className="production-row" key={demoUser.id}>
+              {(evaluationParticipantsQuery.data ?? []).map((evaluationParticipant) => (
+                <div className="production-row" key={evaluationParticipant.id}>
                   <div>
-                    <strong>{demoUser.display_name}</strong>
+                    <strong>{evaluationParticipant.display_name}</strong>
                     <small>
-                      Joined {new Date(demoUser.created_at).toLocaleDateString()} ·{" "}
-                      {demoUser.is_active ? "Active" : "Disabled"}
+                      Joined {new Date(evaluationParticipant.created_at).toLocaleDateString()} ·{" "}
+                      {evaluationParticipant.is_active ? "Active" : "Disabled"}
                     </small>
                   </div>
                   <button
-                    className={demoUser.is_active ? "btn btn--danger" : "btn btn--secondary"}
-                    onClick={() => void setDemoUserActive(demoUser)}
+                    className={evaluationParticipant.is_active ? "btn btn--danger" : "btn btn--secondary"}
+                    onClick={() => void setEvaluationParticipantActive(evaluationParticipant)}
                   >
-                    {demoUser.is_active ? "Disable demo access" : "Re-enable"}
+                    {evaluationParticipant.is_active ? "Disable evaluation access" : "Re-enable"}
                   </button>
                 </div>
               ))}
             </section>
           )}
-          {!user.demo_mode && (
+          {!user.evaluation_access && (
             <section className="production-card">
               <h2>Workspace applications</h2>
               {(adminApplicationsQuery.data ?? []).length === 0 ? (
@@ -1737,9 +1737,9 @@ export default function ProductionApp() {
               )}
             </section>
           )}
-          {user.demo_mode && (
+          {user.evaluation_access && (
             <section className="production-card">
-              <h2>Demo orders and deliveries</h2>
+              <h2>Evaluation orders and deliveries</h2>
               <OrderList
                 orders={orders}
                 onStatus={updateOrderStatus}
@@ -1748,11 +1748,11 @@ export default function ProductionApp() {
             </section>
           )}
           <section className="production-card">
-            <h2>{user.demo_mode ? "Manage demo restaurants" : "Add restaurant"}</h2>
-            {!user.demo_mode && (
+            <h2>{user.evaluation_access ? "Manage restaurants" : "Add restaurant"}</h2>
+            {!user.evaluation_access && (
               <p>Restaurant ID must be the Supabase user UUID assigned the restaurant role.</p>
             )}
-            {user.demo_mode && restaurants.map((restaurant) => (
+            {user.evaluation_access && restaurants.map((restaurant) => (
               <div className="production-row" key={restaurant.id}>
                 <span>{restaurant.name} · {restaurant.is_active ? "Active" : "Inactive"}</span>
                 <button
@@ -1834,11 +1834,11 @@ export default function ProductionApp() {
             )}
           </section>
           <section className="production-card">
-            <h2>{user.demo_mode ? "Demo delivery partners" : "Provision rider"}</h2>
-            {!user.demo_mode && (
+            <h2>{user.evaluation_access ? "Delivery partners" : "Provision rider"}</h2>
+            {!user.evaluation_access && (
               <p>Rider ID must be the Supabase user UUID assigned the rider role.</p>
             )}
-            {user.demo_mode && (demoRidersQuery.data ?? []).map((rider) => (
+            {user.evaluation_access && (evaluationRidersQuery.data ?? []).map((rider) => (
               <div className="production-row" key={rider.id}>
                 <span>
                   {rider.id} · capacity {rider.capacity} · {rider.active_order_count} active ·{" "}
@@ -1847,7 +1847,7 @@ export default function ProductionApp() {
                 <button
                   className="btn btn--secondary"
                   disabled={!rider.is_active && rider.active_order_count > 0}
-                  onClick={() => void setDemoRiderActive(rider)}
+                  onClick={() => void setEvaluationRiderActive(rider)}
                 >
                   {rider.is_active ? "Disable" : "Enable"}
                 </button>
@@ -1907,7 +1907,7 @@ function OrderList({
           <div>
             <strong>Order {order.id.slice(0, 8)}</strong>
             <span>{order.status} · {order.payment_status} · {currency(order.total)}</span>
-            {order.is_demo && <small className="demo-order-label">DEMO TRANSACTION · no money charged</small>}
+            {order.is_evaluation && <small className="evaluation-order-label">Evaluation TRANSACTION · no money charged</small>}
             <small>{new Date(order.created_at).toLocaleString()}</small>
           </div>
           <div className="production-actions">

@@ -36,18 +36,19 @@ docker compose up --build
 ```
 
 The local Compose API container applies database migrations before starting.
-The production Docker image applies migrations before starting the API, and
-seeds the demo dataset first when `DEMO_MODE=true`. For a Render Docker web
-service, use `python -m app.entrypoint` as the Start Command (or leave it blank
-to use the Dockerfile default). For the demo service, if a Pre-Deploy Command
-is configured, set it to
-`python -m alembic upgrade head && python -m app.seed_demo` and set the Start
-Command to `python -m app.main` instead. A failed migration or demo seed
-prevents the API and its database-dependent background workers from starting.
+The Docker image applies migrations before starting the API and seeds the
+evaluation dataset when `OPEN_EVALUATION=true`. For a Render Docker web service,
+leave the Start Command blank to use the image startup sequence. Alternatively,
+set the Pre-Deploy Command to
+`python -m alembic upgrade head && python -m app.seed_evaluation` and the Start
+Command to `python -m app.main`. A failed
+migration or evaluation seed prevents the API and its database-dependent
+background workers from starting.
 
-Alembic reads the same `active_database_url` as the API, so `DEMO_MODE=true`
-selects `DEMO_DATABASE_URL` when set and otherwise uses `DATABASE_URL`. Keep
-the Render environment variables for the migration and API commands identical.
+The API and Alembic both use `DATABASE_URL`; Redis uses `REDIS_URL`.
+`OPEN_EVALUATION` does not switch either URL, so these existing values must point
+to the isolated evaluation services on the evaluation deployment. Keep the Render
+environment variables for migration and API commands identical.
 `alembic upgrade head` applies only unapplied revisions; it does not drop
 existing tables or data.
 
@@ -138,80 +139,77 @@ Configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and
 The backend verifies the raw request body signature and deduplicates using
 `X-Razorpay-Event-Id`; only a verified webhook marks an order paid.
 
-After an admin user has the `admin` role claim, use the admin UI to add
-restaurants, menu items, and rider profiles. Restaurant and rider IDs must be
-the corresponding Supabase user UUIDs. Every authenticated user can use the
-Customer workspace; Restaurant and Delivery Partner workspaces require an
-approved application. Customers can browse available menu items, place orders,
-and pay through Razorpay Checkout.
+With open evaluation disabled, the production role and workspace-application
+authorization rules apply. Customers can browse available menu items, place
+orders, and pay through Razorpay Checkout.
 
 ### Open evaluation mode
 
-`DEMO_MODE` is off by default. To offer public evaluation, run a separate API
-deployment with `DEMO_MODE=true`. If `DATABASE_URL` and `REDIS_URL` already
-point exclusively to demo services, leave `DEMO_DATABASE_URL` and
-`DEMO_REDIS_URL` blank or set both overrides to those same URLs. Otherwise,
-set both demo override URLs to dedicated demo services, distinct from the
-normal database and Redis URLs. Never point demo mode at production data or Redis.
-Outside development, the active database must be PostgreSQL and active Redis
-must be remote. Demo-mode application traffic, migrations, and the worker use
-the selected active URLs.
+`OPEN_EVALUATION` is off by default and is rejected when `APP_ENV=production`.
+For evaluation, use a separate staging deployment and set `APP_ENV=staging` and
+`OPEN_EVALUATION=true`. The configured `DATABASE_URL` and `REDIS_URL` must point
+to evaluation services, never production data. No separate evaluation URL
+settings are used. Outside
+development, the configured database must be PostgreSQL and Redis must be
+remote. Evaluation API requests, migrations, and background workers use these
+same configured URLs.
 
-On the demo deployment:
+On the evaluation deployment:
 
 1. Keep Supabase authentication configured as usual. Every verified signed-in
    user can select Customer, Restaurant, Delivery Partner, or Administrator;
    this does not change Supabase metadata or grant roles on the production API.
-2. Set `DEMO_MODE=true`. Leave both demo override URLs blank or set them equal
-   to the existing URLs when those services are already dedicated to demo.
-   Otherwise configure both overrides with isolated demo URLs. Keep
-   `SUPABASE_SERVICE_ROLE_KEY` unset.
+2. Set `OPEN_EVALUATION=true`. Keep the existing database and Redis URLs if
+they already point to evaluation services. Keep `SUPABASE_SERVICE_ROLE_KEY`
+unset. For Render, set `APP_ENV=staging`, retain the existing evaluation
+`DATABASE_URL` and `REDIS_URL`, configure `SUPABASE_URL`,
+`JWT_SECRET` (at least 32 random bytes), and `CORS_ORIGINS` for the deployed
+frontend. Do not configure live Razorpay credentials.
 3. Before starting the API, apply migrations and seed the isolated dataset:
 
    ```sh
    cd backend
    alembic upgrade head
-   python -m app.seed_demo
+   python -m app.seed_evaluation
    ```
 
-4. Build the frontend with `VITE_API_BASE_URL` pointing to this demo API. Keep
+4. Build the frontend with `VITE_API_BASE_URL` pointing to this evaluation API. Keep
    Supabase public URL/anon-key configuration as usual. Do not send live
-   Razorpay credentials to the demo deployment.
+   Razorpay credentials to the evaluation deployment.
 
-The seed command is idempotent and only runs when demo mode is enabled. It
-creates synthetic restaurants, menus, and a delivery partner. Demo orders are
-marked as demo transactions; checkout is completed internally without Razorpay
+The seed command is idempotent and only runs when open evaluation is enabled. It
+creates synthetic restaurants, menus, and a delivery partner. Evaluation orders are
+marked as evaluation transactions; checkout is completed internally without Razorpay
 or a charge. External payment webhooks and external support AI providers are
-disabled in demo mode. No user email or Supabase subject is stored in the demo
-user registry; it stores a keyed identifier for demo administration.
+disabled in open evaluation. No user email or Supabase subject is stored in the evaluation
+user registry; it stores a keyed identifier for evaluation administration.
 Each signed-in account receives a separate synthetic customer identity and
 order history, while the seeded restaurant and delivery partner are shared so
 participants can exercise the same end-to-end operational workflow.
 
-To turn demo mode off, set `DEMO_MODE=false` and restart the API. The normal
-database, Redis, payment configuration, verified app-metadata role checks,
+To turn open evaluation off, set `OPEN_EVALUATION=false` and restart the API. The
+normal database, Redis, payment configuration, verified app-metadata role checks,
 ownership rules, and onboarding/approval flows remain in effect. Keep the
-demo deployment and its URLs separate from the production deployment.
+evaluation deployment and its URLs separate from the production deployment.
 
 #### Render troubleshooting
 
 An API log ending in `OSError: [Errno 101] Network is unreachable` during
 `asyncpg` connection setup means the configured PostgreSQL host cannot be
-reached from that API service; it is not an authentication-token error. In
-demo mode, the API, migrations, and demo-user registry use `DEMO_DATABASE_URL`
-when set, otherwise `DATABASE_URL`; Redis follows the same override/fallback
-rule. Check that the API and its PostgreSQL and Redis services are in the same
-Render workspace and region, and use their **Internal** connection URLs. If
-they cannot share Render's private network, use the database's **External**
+reached from that API service; it is not an authentication-token error. The
+API, migrations, and evaluation-user registry use `DATABASE_URL`; Redis uses
+`REDIS_URL`. Check that the API and its PostgreSQL and Redis services are in the
+same Render workspace and region, and use their **Internal** connection URLs.
+If they cannot share Render's private network, use the database's **External**
 URL and verify its access controls.
 
 Set `CORS_ORIGINS` to the exact deployed frontend origin, for example
 `https://your-frontend.onrender.com`, then redeploy the API. In the browser,
-`GET /api/me` should return `"demo_mode": true` and synthetic workspace IDs.
-If a Restaurant or Delivery Partner request still uses a real Supabase UUID
-instead of the seeded demo profile ID, the browser is reaching an API with demo
-mode disabled or a stale frontend build; do not fix that by granting a real
-production role.
+`GET /api/me` should return `"evaluation_access": true` and synthetic workspace
+IDs. If a Restaurant or Delivery Partner request still uses a real Supabase UUID
+instead of the seeded evaluation profile ID, the browser is reaching an API with
+open evaluation disabled or a stale frontend build; do not fix that by granting
+a real production role.
 
 For production builds, set `VITE_API_BASE_URL`,
 `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` at build time. The frontend
@@ -241,12 +239,11 @@ flow.
 |---|---|
 | `DATABASE_URL` | Async SQLAlchemy DSN; production uses `postgresql+asyncpg` |
 | `REDIS_URL` | Redis connection URL |
-| `DEMO_MODE` | Enables the isolated open-evaluation environment; defaults to `false` |
-| `DEMO_DATABASE_URL` / `DEMO_REDIS_URL` | Optional paired overrides; both blank reuses `DATABASE_URL` and `REDIS_URL` |
+| `OPEN_EVALUATION` | Enables open evaluation on a staging deployment; defaults to `false` and is rejected in production |
 | `APP_ENV` | `development`, `staging`, or `production`; non-development modes validate deployment settings |
 | `SUPABASE_URL` | Supabase project URL used for JWKS token verification |
 | `SUPABASE_JWT_AUDIENCE` | Expected JWT audience (default `authenticated`) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only key for approved workspace role updates |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only key for production workspace role updates; not needed in open evaluation |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Backend credentials for creating INR payment orders |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook HMAC secret |
 | `JWT_SECRET` / `JWT_ALGORITHM` | Local development evaluation-token signing only |
@@ -285,9 +282,9 @@ Active order ETA updates are published to the order tracking channel.
 
 - `GET /api/me` returns the verified Supabase user ID, selected role, and
   server-granted roles.
-- With `DEMO_MODE=true`, `/api/me` returns synthetic workspace identities and
-  any authenticated user can select all four workspaces; `/api/admin/demo-users`
-  manages access to demo participants only.
+- With `OPEN_EVALUATION=true`, `/api/me` returns synthetic workspace identities and
+  any authenticated user can select all four workspaces; `/api/admin/evaluation-participants`
+  manages access to evaluation participants only.
 - `GET /api/workspace-applications/mine` and the restaurant/rider `POST`
   application endpoints support onboarding.
 - `/api/admin/workspace-applications` lets admins review and approve/reject

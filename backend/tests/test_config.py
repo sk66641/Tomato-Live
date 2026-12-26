@@ -75,117 +75,54 @@ def test_staging_configuration_requires_razorpay_test_credentials():
     assert settings.app_env == "staging"
 
 
-def test_demo_mode_uses_dedicated_database_and_redis_overrides_when_configured():
+def test_open_evaluation_uses_existing_database_and_redis_urls():
     settings = Settings(
         _env_file=None,
-        demo_mode=True,
-        database_url="sqlite+aiosqlite:///./tomato.db",
-        redis_url="redis://localhost:6379/0",
-        demo_database_url="sqlite+aiosqlite:///./tomato-demo.db",
-        demo_redis_url="redis://localhost:6379/1",
+        open_evaluation=True,
+        database_url="sqlite+aiosqlite:///./evaluation.db",
+        redis_url="redis://localhost:6379/1",
     )
 
-    assert settings.active_database_url.endswith("tomato-demo.db")
+    assert settings.active_database_url == settings.database_url
     assert settings.active_redis_url.endswith("/1")
 
 
-def test_demo_mode_reuses_primary_database_and_redis_when_overrides_are_blank():
-    settings = Settings(
-        _env_file=None,
-        demo_mode=True,
-        database_url="sqlite+aiosqlite:///./tomato-demo.db",
-        redis_url="redis://localhost:6379/1",
-        demo_database_url="",
-        demo_redis_url="",
-    )
-
-    assert settings.active_database_url == settings.database_url
-    assert settings.active_redis_url == settings.redis_url
-
-
-def test_demo_mode_accepts_explicit_reuse_of_primary_urls():
-    settings = Settings(
-        _env_file=None,
-        demo_mode=True,
-        database_url="sqlite+aiosqlite:///./tomato-demo.db",
-        redis_url="redis://localhost:6379/1",
-        demo_database_url="sqlite+aiosqlite:///./tomato-demo.db",
-        demo_redis_url="redis://localhost:6379/1",
-    )
-
-    assert settings.active_database_url == settings.database_url
-    assert settings.active_redis_url == settings.redis_url
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"demo_database_url": "sqlite+aiosqlite:///./tomato-demo.db"},
-        {
-            "database_url": "sqlite+aiosqlite:///./tomato.db",
-            "redis_url": "redis://localhost:6379/0",
-            "demo_database_url": "sqlite+aiosqlite:///./tomato.db",
-            "demo_redis_url": "redis://localhost:6379/1",
-        },
-        {
-            "database_url": "sqlite+aiosqlite:///./tomato.db",
-            "redis_url": "redis://localhost:6379/0",
-            "demo_database_url": "sqlite+aiosqlite:///./tomato-demo.db",
-            "demo_redis_url": "redis://localhost:6379/0",
-        },
-        {
-            "database_url": "sqlite+aiosqlite:///./tomato.db",
-            "redis_url": "redis://localhost:6379/0",
-            "demo_database_url": "sqlite+aiosqlite:///./tomato-demo.db",
-            "demo_redis_url": "redis://localhost:6379/1",
-            "razorpay_key_id": "rzp_live_key",
-        },
-    ],
-)
-def test_demo_mode_rejects_missing_or_unsafe_isolation(overrides):
-    with pytest.raises(ValidationError, match="Invalid demo configuration"):
+def test_open_evaluation_rejects_live_razorpay_credentials():
+    with pytest.raises(ValidationError, match="only permits Razorpay test credentials"):
         Settings(
             _env_file=None,
-            demo_mode=True,
-            **overrides,
+            open_evaluation=True,
+            razorpay_key_id="rzp_live_key",
         )
 
 
-def test_production_demo_mode_does_not_require_live_payment_credentials():
-    settings = Settings(
-        _env_file=None,
-        app_env="production",
-        demo_mode=True,
-        database_url="postgresql+asyncpg://app:live-pass@db.example.com/live",
-        redis_url="rediss://cache.example.com:6379/0",
-        demo_database_url="postgresql+asyncpg://app:demo-pass@db.example.com/demo",
-        demo_redis_url="rediss://cache.example.com:6379/1",
-        jwt_secret="jwt-signing-secret-for-production-32-bytes",
-        supabase_url="https://project.supabase.co",
-        cors_origins="https://demo.example.com",
-        rate_limit_enabled=True,
-        rate_limit_eval_bypass=False,
-        enable_eval_hooks=False,
-    )
-
-    assert settings.demo_mode is True
-    assert settings.razorpay_key_id is None
-
-
-def test_production_demo_mode_requires_a_non_default_hmac_secret():
-    with pytest.raises(ValidationError, match="JWT_SECRET must be a non-default secret"):
+def test_production_rejects_open_evaluation():
+    with pytest.raises(ValidationError, match="OPEN_EVALUATION must not be enabled"):
         Settings(
             _env_file=None,
             app_env="production",
-            demo_mode=True,
+            open_evaluation=True,
+            database_url="postgresql+asyncpg://app:live-pass@db.example.com/live",
+            redis_url="rediss://cache.example.com:6379/0",
+            jwt_secret="jwt-signing-secret-for-production-32-bytes",
+            supabase_url="https://project.supabase.co",
+            cors_origins="https://evaluation.example.com",
+            rate_limit_enabled=True,
+            rate_limit_eval_bypass=False,
+            enable_eval_hooks=False,
+        )
+
+
+def test_staging_open_evaluation_requires_a_non_default_hmac_secret():
+    with pytest.raises(ValidationError, match="JWT_SECRET must be a non-default secret"):
+        Settings(
+            _env_file=None,
+            app_env="staging",
+            open_evaluation=True,
             **(
                 PRODUCTION_SETTINGS
                 | {
                     "jwt_secret": "short",
-                    "demo_database_url": (
-                        "postgresql+asyncpg://app:demo-pass@db.example.com/demo"
-                    ),
-                    "demo_redis_url": "rediss://cache.example.com:6379/1",
                 }
             ),
         )

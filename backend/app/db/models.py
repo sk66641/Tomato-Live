@@ -99,12 +99,12 @@ class WorkspaceApplication(Base):
     )
 
 
-class DemoUser(Base):
-    __tablename__ = "demo_users"
+class EvaluationParticipant(Base):
+    __tablename__ = "evaluation_participants"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     display_name: Mapped[str] = mapped_column(
-        String(80), nullable=False, default="Demo participant"
+        String(80), nullable=False, default="Evaluation participant"
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -152,7 +152,7 @@ class Order(Base):
     payment_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="PENDING"
     )
-    is_demo: Mapped[bool] = mapped_column(
+    is_evaluation: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

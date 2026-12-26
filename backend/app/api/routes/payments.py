@@ -32,9 +32,10 @@ async def payment_webhook(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    if settings.demo_mode:
+    if settings.open_evaluation:
         raise HTTPException(
-            status_code=404, detail="External payment webhooks are disabled in demo mode"
+            status_code=404,
+            detail="External payment webhooks are disabled during open evaluation",
         )
     raw_body = await request.body()
     if razorpay_signature:
@@ -80,15 +81,15 @@ async def create_payment_order(
     if order.status != "PLACED" or order.payment_status != "PENDING":
         raise HTTPException(status_code=409, detail="Order is not awaiting payment")
 
-    if settings.demo_mode:
-        order.razorpay_order_id = order.razorpay_order_id or f"demo_{order.id}"
+    if settings.open_evaluation:
+        order.razorpay_order_id = order.razorpay_order_id or f"evaluation_{order.id}"
         await db.commit()
         return {
-            "key_id": "demo",
+            "key_id": "evaluation",
             "order_id": order.razorpay_order_id,
             "amount": int(order.total * 100),
             "currency": "INR",
-            "demo_mode": True,
+            "simulated": True,
         }
 
     if order.razorpay_order_id is None:
@@ -106,37 +107,40 @@ async def create_payment_order(
     }
 
 
-@router.post("/demo/complete")
-async def complete_demo_payment(
+@router.post("/evaluation/complete")
+async def complete_evaluation_payment(
     payload: RazorpayOrderRequest,
     user: UserContext = Depends(require_roles("customer")),
     db: AsyncSession = Depends(get_db),
 ):
-    if not settings.demo_mode:
-        raise HTTPException(status_code=404, detail="Demo payments are disabled")
+    if not settings.open_evaluation:
+        raise HTTPException(status_code=404, detail="Evaluation payments are disabled")
     order = await db.scalar(
         select(Order).where(Order.id == payload.order_id).with_for_update()
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
-    if order.customer_id != user["id"] or not order.is_demo:
+    if order.customer_id != user["id"] or not order.is_evaluation:
         raise HTTPException(status_code=403, detail="Not permitted to pay for this order")
-    if order.payment_status == "PAID" and order.razorpay_order_id == f"demo_{order.id}":
-        return {"paid": True, "demo_mode": True}
+    evaluation_order_id = f"evaluation_{order.id}"
+    if order.payment_status == "PAID" and order.razorpay_order_id == evaluation_order_id:
+        return {"paid": True, "simulated": True}
     if (
         order.status != "PLACED"
         or order.payment_status != "PENDING"
-        or order.razorpay_order_id != f"demo_{order.id}"
+        or order.razorpay_order_id != evaluation_order_id
     ):
-        raise HTTPException(status_code=409, detail="Order is not awaiting demo payment")
+        raise HTTPException(
+            status_code=409, detail="Order is not awaiting simulated payment"
+        )
     order.payment_status = "PAID"
-    order.razorpay_payment_id = f"demo_payment_{order.id}"
+    order.razorpay_payment_id = f"evaluation_payment_{order.id}"
     db.add(
         OrderEvent(
             order_id=order.id,
-            event_type="DEMO_PAYMENT_SUCCEEDED",
-            details={"demo_mode": True},
+            event_type="EVALUATION_PAYMENT_SUCCEEDED",
+            details={"payment_provider": "evaluation"},
         )
     )
     await db.commit()
-    return {"paid": True, "demo_mode": True}
+    return {"paid": True, "simulated": True}

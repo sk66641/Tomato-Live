@@ -660,7 +660,7 @@ button { color: inherit; }
   color: var(--text-primary);
 }
 .production-error { color: var(--red); }
-.demo-mode-banner {
+.evaluation-mode-banner {
   padding: 12px 16px;
   border: 1px solid rgba(229, 72, 77, .35);
   border-radius: 10px;
@@ -670,18 +670,18 @@ button { color: inherit; }
   font-weight: 700;
   letter-spacing: .035em;
 }
-.demo-info {
+.evaluation-info {
   margin: 0;
   padding: 11px 13px;
   border-radius: 8px;
   background: var(--elevated);
 }
-.demo-metrics {
+.evaluation-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 12px;
 }
-.demo-metrics > div {
+.evaluation-metrics > div {
   display: grid;
   gap: 6px;
   padding: 14px;
@@ -689,9 +689,9 @@ button { color: inherit; }
   border-radius: 9px;
   background: var(--elevated);
 }
-.demo-metrics small { color: var(--text-muted); }
-.demo-metrics strong { font-size: 19px; }
-.demo-order-label {
+.evaluation-metrics small { color: var(--text-muted); }
+.evaluation-metrics strong { font-size: 19px; }
+.evaluation-order-label {
   color: #e8797d;
   font-size: 10px;
   font-weight: 700;

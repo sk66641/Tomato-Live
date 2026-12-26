@@ -6,21 +6,21 @@ from app import entrypoint
 def test_entrypoint_migrates_and_seeds_before_starting_server(monkeypatch):
     events = []
 
-    async def seed_demo():
+    async def seed_evaluation():
         events.append("seed")
 
     class FakeEngine:
         async def dispose(self):
             events.append("dispose")
 
-    monkeypatch.setattr(entrypoint.settings, "demo_mode", True)
+    monkeypatch.setattr(entrypoint.settings, "open_evaluation", True)
     monkeypatch.setattr(entrypoint, "engine", FakeEngine())
     monkeypatch.setattr(
         entrypoint.command,
         "upgrade",
         lambda *_args: events.append("migrate"),
     )
-    monkeypatch.setattr(entrypoint, "seed_demo_data", seed_demo)
+    monkeypatch.setattr(entrypoint, "seed_evaluation_data", seed_evaluation)
     monkeypatch.setattr(
         entrypoint.uvicorn,
         "run",
@@ -32,7 +32,7 @@ def test_entrypoint_migrates_and_seeds_before_starting_server(monkeypatch):
     assert events == ["migrate", "seed", "dispose", "server"]
 
 
-def test_entrypoint_disposes_engine_and_stops_if_demo_seed_fails(monkeypatch):
+def test_entrypoint_disposes_engine_and_stops_if_evaluation_seed_fails(monkeypatch):
     events = []
 
     async def fail_seed():
@@ -43,13 +43,13 @@ def test_entrypoint_disposes_engine_and_stops_if_demo_seed_fails(monkeypatch):
         async def dispose(self):
             events.append("dispose")
 
-    monkeypatch.setattr(entrypoint.settings, "demo_mode", True)
+    monkeypatch.setattr(entrypoint.settings, "open_evaluation", True)
     monkeypatch.setattr(
         entrypoint.command,
         "upgrade",
         lambda *_args: events.append("migrate"),
     )
-    monkeypatch.setattr(entrypoint, "seed_demo_data", fail_seed)
+    monkeypatch.setattr(entrypoint, "seed_evaluation_data", fail_seed)
     monkeypatch.setattr(entrypoint, "engine", FakeEngine())
     monkeypatch.setattr(
         entrypoint.uvicorn,

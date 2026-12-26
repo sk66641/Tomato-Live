@@ -9,15 +9,15 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.api.routes import payments
 from app.core import security
 from app.core.config import settings
-from app.core.demo import (
-    DEMO_MENU_ITEM_IDS,
-    DEMO_RESTAURANT_ID,
-    DEMO_RIDER_ID,
-    demo_user_key,
+from app.core.evaluation import (
+    EVALUATION_MENU_ITEM_IDS,
+    EVALUATION_RESTAURANT_ID,
+    EVALUATION_RIDER_ID,
+    evaluation_participant_key,
 )
 from app.db.models import (
     Base,
-    DemoUser,
+    EvaluationParticipant,
     DispatchOffer,
     MenuItem,
     Restaurant,
@@ -26,23 +26,23 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.main import app
-from app.seed_demo import seed_demo_data
-from app.services import demo_service
+from app.seed_evaluation import seed_evaluation_data
+from app.services import evaluation_service
 
 
-def test_demo_seed_is_idempotent_and_requires_demo_mode(tmp_path, monkeypatch):
+def test_evaluation_seed_is_idempotent_and_requires_open_evaluation(tmp_path, monkeypatch):
     async def exercise_seed():
         engine = create_async_engine(
-            f"sqlite+aiosqlite:///{tmp_path / 'demo-seed.db'}"
+            f"sqlite+aiosqlite:///{tmp_path / 'evaluation-seed.db'}"
         )
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
         factory = async_sessionmaker(engine, expire_on_commit=False)
-        monkeypatch.setattr(settings, "demo_mode", True)
-        monkeypatch.setattr("app.seed_demo.SessionLocal", factory)
+        monkeypatch.setattr(settings, "open_evaluation", True)
+        monkeypatch.setattr("app.seed_evaluation.SessionLocal", factory)
         try:
-            await seed_demo_data()
-            await seed_demo_data()
+            await seed_evaluation_data()
+            await seed_evaluation_data()
             async with factory() as db:
                 assert await db.scalar(
                     select(func.count()).select_from(Restaurant)
@@ -53,9 +53,9 @@ def test_demo_seed_is_idempotent_and_requires_demo_mode(tmp_path, monkeypatch):
                 assert await db.scalar(
                     select(func.count()).select_from(Rider)
                 ) == 1
-            monkeypatch.setattr(settings, "demo_mode", False)
-            with pytest.raises(RuntimeError, match="DEMO_MODE=true"):
-                await seed_demo_data()
+            monkeypatch.setattr(settings, "open_evaluation", False)
+            with pytest.raises(RuntimeError, match="OPEN_EVALUATION=true"):
+                await seed_evaluation_data()
         finally:
             await engine.dispose()
 
@@ -82,7 +82,7 @@ class FakePipeline:
 class FakeRedis:
     def pipeline(self, **kwargs):
         if kwargs.get("transaction", True) is not True:
-            raise AssertionError("Demo workflow expects transactional Redis pipelines")
+            raise AssertionError("Evaluation workflow expects transactional Redis pipelines")
         return FakePipeline()
 
     async def time(self):
@@ -104,10 +104,10 @@ class FakeRedis:
         return int(bool(channel and message))
 
 
-def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
+def test_open_evaluation_full_workflow_and_access_controls(tmp_path, monkeypatch):
     async def exercise_api():
         engine = create_async_engine(
-            f"sqlite+aiosqlite:///{tmp_path / 'demo-mode.db'}"
+            f"sqlite+aiosqlite:///{tmp_path / 'evaluation-mode.db'}"
         )
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
@@ -116,19 +116,19 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             db.add_all(
                 [
                     Restaurant(
-                        id=DEMO_RESTAURANT_ID,
-                        name="Demo Kitchen",
+                        id=EVALUATION_RESTAURANT_ID,
+                        name="Evaluation Kitchen",
                         lat=12.9716,
                         lng=77.5946,
                     ),
                     MenuItem(
-                        id=DEMO_MENU_ITEM_IDS[0],
-                        restaurant_id=DEMO_RESTAURANT_ID,
-                        name="Demo meal",
+                        id=EVALUATION_MENU_ITEM_IDS[0],
+                        restaurant_id=EVALUATION_RESTAURANT_ID,
+                        name="Evaluation meal",
                         price=220,
                     ),
                     Rider(
-                        id=DEMO_RIDER_ID,
+                        id=EVALUATION_RIDER_ID,
                         capacity=2,
                         active_order_count=0,
                     ),
@@ -145,15 +145,15 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             key: getattr(app.state, key, None)
             for key in ("redis", "session_factory")
         }
-        monkeypatch.setattr(settings, "demo_mode", True)
+        monkeypatch.setattr(settings, "open_evaluation", True)
         monkeypatch.setattr(settings, "supabase_url", None)
-        monkeypatch.setattr(settings, "jwt_secret", "demo-test-secret-that-is-long-enough")
+        monkeypatch.setattr(settings, "jwt_secret", "evaluation-test-secret-that-is-long-enough")
         monkeypatch.setattr(settings, "rate_limit_enabled", False)
-        monkeypatch.setattr(demo_service, "SessionLocal", factory)
+        monkeypatch.setattr(evaluation_service, "SessionLocal", factory)
 
         async def reject_live_payment(order):
             raise AssertionError(
-                f"Demo mode attempted live payment for order {order.id}"
+                f"Evaluation mode attempted live payment for order {order.id}"
             )
 
         monkeypatch.setattr(
@@ -168,12 +168,12 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
         try:
             token = security.create_access_token("participant-1", "customer")
             headers = {"Authorization": f"Bearer {token}"}
-            customer_demo_id = None
+            customer_evaluation_id = None
 
-            for workspace, demo_id in (
+            for workspace, evaluation_id in (
                 ("customer", None),
-                ("restaurant", DEMO_RESTAURANT_ID),
-                ("rider", DEMO_RIDER_ID),
+                ("restaurant", EVALUATION_RESTAURANT_ID),
+                ("rider", EVALUATION_RIDER_ID),
                 ("admin", "00000000-0000-4000-8000-000000000004"),
             ):
                 response = client.get(
@@ -182,13 +182,13 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
                 )
                 assert response.status_code == 200
                 if workspace == "customer":
-                    customer_demo_id = response.json()["id"]
-                    assert customer_demo_id != security.decode_access_token(
+                    customer_evaluation_id = response.json()["id"]
+                    assert customer_evaluation_id != security.decode_access_token(
                         security.create_access_token("participant-2", "customer")
                     )["id"]
                 else:
-                    assert response.json()["id"] == demo_id
-                assert response.json()["demo_mode"] is True
+                    assert response.json()["id"] == evaluation_id
+                assert response.json()["evaluation_access"] is True
                 assert set(response.json()["roles"]) == {
                     "customer",
                     "restaurant",
@@ -199,10 +199,10 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             customer_headers = headers | {"X-Tomato-Workspace": "customer"}
             placed = client.post(
                 "/api/orders",
-                headers=customer_headers | {"Idempotency-Key": "demo-order-1"},
+                headers=customer_headers | {"Idempotency-Key": "evaluation-order-1"},
                 json={
-                    "restaurant_id": DEMO_RESTAURANT_ID,
-                    "items": [{"menu_item_id": DEMO_MENU_ITEM_IDS[0], "quantity": 1}],
+                    "restaurant_id": EVALUATION_RESTAURANT_ID,
+                    "items": [{"menu_item_id": EVALUATION_MENU_ITEM_IDS[0], "quantity": 1}],
                     "pickup_lat": 12.9716,
                     "pickup_lng": 77.5946,
                     "dropoff_lat": 12.972,
@@ -211,7 +211,7 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             )
             assert placed.status_code == 201, placed.text
             order_id = placed.json()["id"]
-            assert placed.json()["is_demo"] is True
+            assert placed.json()["is_evaluation"] is True
             assert placed.json()["total"] == 220
 
             payment_order = client.post(
@@ -220,14 +220,14 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
                 json={"order_id": order_id},
             )
             assert payment_order.status_code == 200
-            assert payment_order.json()["demo_mode"] is True
+            assert payment_order.json()["simulated"] is True
             completed = client.post(
-                "/api/payments/demo/complete",
+                "/api/payments/evaluation/complete",
                 headers=customer_headers,
                 json={"order_id": order_id},
             )
             assert completed.status_code == 200
-            assert completed.json() == {"paid": True, "demo_mode": True}
+            assert completed.json() == {"paid": True, "simulated": True}
             assert client.post("/api/payments/webhook").status_code == 404
 
             restaurant_headers = headers | {"X-Tomato-Workspace": "restaurant"}
@@ -244,13 +244,13 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             )
             assert ready.status_code == 200, ready.text
 
-            offer_id = "demo-offer-1"
+            offer_id = "evaluation-offer-1"
             async with factory() as db:
                 db.add(
                     DispatchOffer(
                         id=offer_id,
                         order_id=order_id,
-                        rider_id=DEMO_RIDER_ID,
+                        rider_id=EVALUATION_RIDER_ID,
                         status="PENDING",
                         expires_at=utcnow() + timedelta(seconds=30),
                     )
@@ -259,7 +259,7 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
 
             rider_headers = headers | {"X-Tomato-Workspace": "rider"}
             accepted_offer = client.post(
-                f"/api/riders/{DEMO_RIDER_ID}/offers/{offer_id}/accept",
+                f"/api/riders/{EVALUATION_RIDER_ID}/offers/{offer_id}/accept",
                 headers=rider_headers,
             )
             assert accepted_offer.status_code == 200, accepted_offer.text
@@ -280,22 +280,22 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             assert admin_orders.status_code == 200
             assert any(order["id"] == order_id for order in admin_orders.json())
             admin_menu = client.get(
-                f"/api/admin/restaurants/{DEMO_RESTAURANT_ID}/menu",
+                f"/api/admin/restaurants/{EVALUATION_RESTAURANT_ID}/menu",
                 headers=admin_headers,
             )
             assert admin_menu.status_code == 200
             updated_menu_item = client.patch(
-                f"/api/admin/menu/{DEMO_MENU_ITEM_IDS[0]}",
+                f"/api/admin/menu/{EVALUATION_MENU_ITEM_IDS[0]}",
                 headers=admin_headers,
-                json={"name": "Demo meal updated", "price": "225.00"},
+                json={"name": "Evaluation meal updated", "price": "225.00"},
             )
             assert updated_menu_item.status_code == 200
-            assert updated_menu_item.json()["name"] == "Demo meal updated"
+            assert updated_menu_item.json()["name"] == "Evaluation meal updated"
             assert updated_menu_item.json()["price"] == 225
             created_admin_menu = client.post(
-                f"/api/admin/restaurants/{DEMO_RESTAURANT_ID}/menu",
+                f"/api/admin/restaurants/{EVALUATION_RESTAURANT_ID}/menu",
                 headers=admin_headers,
-                json={"name": "Temporary demo item", "price": "99.00"},
+                json={"name": "Temporary evaluation item", "price": "99.00"},
             )
             assert created_admin_menu.status_code == 201
             deleted_admin_menu = client.delete(
@@ -304,33 +304,33 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             )
             assert deleted_admin_menu.status_code == 204
             disabled_restaurant = client.patch(
-                f"/api/admin/restaurants/{DEMO_RESTAURANT_ID}",
+                f"/api/admin/restaurants/{EVALUATION_RESTAURANT_ID}",
                 headers=admin_headers,
                 json={"is_active": False},
             )
             assert disabled_restaurant.status_code == 200
             assert all(
-                restaurant["id"] != DEMO_RESTAURANT_ID
+                restaurant["id"] != EVALUATION_RESTAURANT_ID
                 for restaurant in client.get(
                     "/restaurants", headers=customer_headers
                 ).json()
             )
             assert client.patch(
-                f"/api/admin/restaurants/{DEMO_RESTAURANT_ID}",
+                f"/api/admin/restaurants/{EVALUATION_RESTAURANT_ID}",
                 headers=admin_headers,
                 json={"is_active": True},
             ).status_code == 200
             assert client.patch(
-                f"/api/admin/riders/{DEMO_RIDER_ID}",
+                f"/api/admin/riders/{EVALUATION_RIDER_ID}",
                 headers=admin_headers,
                 json={"is_active": False},
             ).status_code == 200
             assert client.get(
-                f"/api/riders/{DEMO_RIDER_ID}/offers",
+                f"/api/riders/{EVALUATION_RIDER_ID}/offers",
                 headers=rider_headers,
             ).status_code == 403
             assert client.patch(
-                f"/api/admin/riders/{DEMO_RIDER_ID}",
+                f"/api/admin/riders/{EVALUATION_RIDER_ID}",
                 headers=admin_headers,
                 json={"is_active": True},
             ).status_code == 200
@@ -340,11 +340,11 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
                 json={"restaurant_name": "Not allowed", "lat": 1, "lng": 1},
             ).status_code == 404
 
-            demo_users = client.get("/api/admin/demo-users", headers=admin_headers)
-            assert demo_users.status_code == 200
-            other_key = demo_user_key("participant-2", settings.jwt_secret)
+            evaluation_participants = client.get("/api/admin/evaluation-participants", headers=admin_headers)
+            assert evaluation_participants.status_code == 200
+            other_key = evaluation_participant_key("participant-2", settings.jwt_secret)
             disabled = client.patch(
-                f"/api/admin/demo-users/{other_key}",
+                f"/api/admin/evaluation-participants/{other_key}",
                 headers=admin_headers,
                 json={"is_active": False},
             )
@@ -355,14 +355,14 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
                 headers={"Authorization": f"Bearer {other_token}"},
             )
             assert other_me.status_code == 200
-            assert other_me.json()["id"] != customer_demo_id
+            assert other_me.json()["id"] != customer_evaluation_id
             assert client.get(
                 "/api/orders",
                 headers={"Authorization": f"Bearer {other_token}"},
             ).json() == []
-            other_key = demo_user_key("participant-2", settings.jwt_secret)
+            other_key = evaluation_participant_key("participant-2", settings.jwt_secret)
             disabled = client.patch(
-                f"/api/admin/demo-users/{other_key}",
+                f"/api/admin/evaluation-participants/{other_key}",
                 headers=admin_headers,
                 json={"is_active": False},
             )
@@ -374,7 +374,7 @@ def test_demo_mode_full_workflow_and_access_controls(tmp_path, monkeypatch):
             assert denied.status_code == 403
 
             async with factory() as db:
-                stored_user = await db.get(DemoUser, other_key)
+                stored_user = await db.get(EvaluationParticipant, other_key)
                 assert stored_user is not None
                 assert stored_user.is_active is False
         finally:

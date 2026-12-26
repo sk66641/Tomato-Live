@@ -80,7 +80,7 @@ async def answer_question(
     reason = await classify_order_delay(db, redis, order)
     live_eta = await redis.get(f"order:{order.id}:eta")
     eta_seconds = int(live_eta) if live_eta is not None else order.eta_seconds
-    if not settings.demo_mode and (
+    if not settings.open_evaluation and (
         settings.openai_api_key or settings.gemini_api_key
     ):
         answer = await _grounded_model_answer(db, redis, order, question, reason)

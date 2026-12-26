@@ -1435,7 +1435,7 @@ function OrderWorkspace({
                 <div className="inline-notice inline-notice--amber"><ShieldCheck size={15} /> Browser signing is disabled in production builds. Payment providers must sign webhooks server-side.</div>
               )}
               {import.meta.env.DEV && (
-                <div className="inline-notice inline-notice--amber"><ShieldCheck size={15} /> Local demo only. A Vite-exposed secret is public; never use this flow in production.</div>
+                <div className="inline-notice inline-notice--amber"><ShieldCheck size={15} /> Local evaluation only. A Vite-exposed secret is public; never use this flow in production.</div>
               )}
               <div className="webhook-target">
                 <div><span className="eyebrow">TARGET EVENT</span><code>payment.succeeded</code></div>

@@ -17,25 +17,30 @@ class UserContext(TypedDict):
     id: str
     role: str
     roles: list[str]
-    demo_mode: NotRequired[bool]
-    demo_user_key: NotRequired[str]
-    demo_workspace_ids: NotRequired[dict[str, str]]
+    evaluation_access: NotRequired[bool]
+    evaluation_participant_key: NotRequired[str]
+    evaluation_workspace_ids: NotRequired[dict[str, str]]
 
 
-def _demo_user_context(user_id: str, workspace: str | None) -> UserContext:
-    from app.core.demo import demo_user_key, demo_workspace_ids_for_user
+def _evaluation_user_context(user_id: str, workspace: str | None) -> UserContext:
+    from app.core.evaluation import (
+        evaluation_participant_key,
+        evaluation_workspace_ids_for_user,
+    )
 
     active_role = workspace or "customer"
     if active_role not in APPLICATION_ROLES:
-        raise HTTPException(status_code=403, detail="Invalid demo workspace")
-    workspace_ids = demo_workspace_ids_for_user(user_id, settings.jwt_secret)
+        raise HTTPException(status_code=403, detail="Invalid evaluation workspace")
+    workspace_ids = evaluation_workspace_ids_for_user(user_id, settings.jwt_secret)
     return {
         "id": workspace_ids[active_role],
         "role": active_role,
         "roles": sorted(APPLICATION_ROLES),
-        "demo_mode": True,
-        "demo_user_key": demo_user_key(user_id, settings.jwt_secret),
-        "demo_workspace_ids": workspace_ids,
+        "evaluation_access": True,
+        "evaluation_participant_key": evaluation_participant_key(
+            user_id, settings.jwt_secret
+        ),
+        "evaluation_workspace_ids": workspace_ids,
     }
 
 
@@ -81,8 +86,8 @@ def decode_access_token(
         raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
     if not isinstance(claims.get("sub"), str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
-    if settings.demo_mode:
-        return _demo_user_context(claims["sub"], workspace)
+    if settings.open_evaluation:
+        return _evaluation_user_context(claims["sub"], workspace)
     if not isinstance(claims.get("role"), str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
     if claims["role"] not in APPLICATION_ROLES:
@@ -100,10 +105,11 @@ async def decode_access_token_async(
     token: str | None, workspace: str | None = None
 ) -> UserContext:
     user = await asyncio.to_thread(decode_access_token, token, workspace)
-    if user.get("demo_mode"):
-        from app.services.demo_service import ensure_demo_user_active
+    participant_key = user.get("evaluation_participant_key")
+    if user.get("evaluation_access") and participant_key:
+        from app.services.evaluation_service import ensure_evaluation_participant_active
 
-        await ensure_demo_user_active(user["demo_user_key"])
+        await ensure_evaluation_participant_active(participant_key)
     return user
 
 
@@ -176,8 +182,8 @@ def _decode_supabase_access_token(
     user_id = claims.get("sub")
     if not isinstance(user_id, str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
-    if settings.demo_mode:
-        return _demo_user_context(user_id, workspace)
+    if settings.open_evaluation:
+        return _evaluation_user_context(user_id, workspace)
     preferred_role = app_metadata.get("tomato_role")
     active_role = workspace or (
         preferred_role

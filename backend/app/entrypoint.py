@@ -7,20 +7,20 @@ from alembic.config import Config
 
 from app.core.config import settings
 from app.db.session import engine
-from app.seed_demo import seed_demo_data
+from app.seed_evaluation import seed_evaluation_data
 
 
-async def seed_demo_data_and_dispose_engine() -> None:
+async def seed_evaluation_data_and_dispose_engine() -> None:
     try:
-        await seed_demo_data()
+        await seed_evaluation_data()
     finally:
         await engine.dispose()
 
 
 def initialize_database() -> None:
     command.upgrade(Config("alembic.ini"), "head")
-    if settings.demo_mode:
-        asyncio.run(seed_demo_data_and_dispose_engine())
+    if settings.open_evaluation:
+        asyncio.run(seed_evaluation_data_and_dispose_engine())
 
 
 def main() -> None:
