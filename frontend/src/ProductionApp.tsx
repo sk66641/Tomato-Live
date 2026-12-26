@@ -233,6 +233,25 @@ export default function ProductionApp() {
     }
   }
 
+  async function signInWithGoogle() {
+    if (!supabase) {
+      setNotice("Set the Supabase URL and anon key in the frontend environment.");
+      return;
+    }
+    setAuthBusy(true);
+    setNotice("");
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) throw error;
+    } catch (error) {
+      setNotice(describeError(error));
+      setAuthBusy(false);
+    }
+  }
+
   async function signOut() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -481,6 +500,14 @@ export default function ProductionApp() {
           <div className="eyebrow">TOMATO LIVE</div>
           <h1>{authMode === "signin" ? "Sign in" : "Create account"}</h1>
           <p>Use your Tomato Live account to access your orders and operations.</p>
+          <button
+            className="btn btn--secondary"
+            type="button"
+            disabled={authBusy}
+            onClick={() => void signInWithGoogle()}
+          >
+            {authBusy ? "Please wait…" : "Continue with Google"}
+          </button>
           <label>
             Email
             <input

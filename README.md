@@ -91,6 +91,21 @@ and sign in again to get a fresh access token. If it returns `403` with
 server-managed `app_metadata` and refresh the token; the Supabase user record's
 `provider` metadata does not assign an application role.
 
+### Google sign-in
+
+In Google Cloud Console, create an OAuth client ID for a web application. In
+Supabase Dashboard, enable Google under **Authentication → Providers → Google**
+and enter the Google client ID and client secret. Add the Supabase callback URI
+shown in that provider's setup to the Google OAuth client's authorized redirect
+URIs; it has the form
+`https://<project-ref>.supabase.co/auth/v1/callback`.
+
+In **Authentication → URL Configuration**, add each frontend origin to the
+redirect URL allow list, including the production frontend origin and any local
+development origin. The frontend redirects back to its current origin after
+Google authentication. Google OAuth users still need a server-managed
+`app_metadata.tomato_role` before they can use the API.
+
 Razorpay orders are created by the backend from database menu prices in INR.
 The current amount is the menu subtotal; delivery fees, taxes, and discounts
 are not modeled yet.
