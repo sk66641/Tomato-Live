@@ -47,6 +47,7 @@ from app.services.dispatch_worker import (
     accept_offer,
     dispatch_order,
     recover_dispatch_queue,
+    worker_loop,
 )
 from app.services.surge_service import geohash_cell
 from app.services.tracking_service import tracking_events
@@ -67,6 +68,31 @@ def test_distance_and_eta_are_nonnegative():
     )
     assert calculate_eta_seconds(0, 1, order) == 0
     assert geohash_cell(37.7749, -122.4194) == "9q8yy"
+
+
+def test_dispatch_worker_retries_initial_database_failure(monkeypatch):
+    calls = []
+    delays = []
+
+    async def recover(*_args, **_kwargs):
+        calls.append(True)
+        if len(calls) == 1:
+            raise OSError("network unreachable")
+        raise asyncio.CancelledError
+
+    async def sleep(seconds):
+        delays.append(seconds)
+
+    monkeypatch.setattr(
+        "app.services.dispatch_worker.recover_dispatch_queue", recover
+    )
+    monkeypatch.setattr("app.services.dispatch_worker.asyncio.sleep", sleep)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(worker_loop(None, None))
+
+    assert len(calls) == 2
+    assert delays == [5]
 
 
 def test_webhook_signature_raw_body_and_replay_window():

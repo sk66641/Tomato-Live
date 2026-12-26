@@ -1,7 +1,9 @@
 import asyncio
+import logging
 from datetime import timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db.models import DispatchOffer, Order, OrderEvent, Rider, utcnow
 from app.services.location_service import (
@@ -15,6 +17,7 @@ from app.services.location_service import (
 RADII_KM = (3, 6, 15)
 OFFER_SECONDS = 30
 DISPATCH_RECOVERY_SECONDS = 15
+logger = logging.getLogger(__name__)
 
 
 async def dispatch_order(db_factory, redis, order_id: str) -> None:
@@ -336,7 +339,15 @@ async def recover_dispatch_queue(db_factory, redis, *, force: bool = False) -> N
 
 
 async def worker_loop(db_factory, redis) -> None:
-    await recover_dispatch_queue(db_factory, redis, force=True)
+    while True:
+        try:
+            await recover_dispatch_queue(db_factory, redis, force=True)
+            break
+        except (SQLAlchemyError, OSError):
+            logger.exception(
+                "Dispatch worker database check failed; retrying in 5 seconds"
+            )
+            await asyncio.sleep(5)
 
     async def expiry_loop():
         while True:

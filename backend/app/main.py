@@ -1,10 +1,12 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.routes import (
     auth,
@@ -30,20 +32,27 @@ from app.db.session import SessionLocal, engine
 from app.services.dispatch_worker import worker_loop
 from app.services.location_service import store_location
 
+logger = logging.getLogger(__name__)
+
 
 async def maintain_demo_rider_presence(redis) -> None:
     from app.core.demo import DEMO_LOCATION, DEMO_RIDER_ID
 
     while True:
-        async with SessionLocal() as db:
-            await store_location(
-                redis,
-                db,
-                DEMO_RIDER_ID,
-                DEMO_LOCATION[0],
-                DEMO_LOCATION[1],
-            )
-        await asyncio.sleep(30)
+        try:
+            async with SessionLocal() as db:
+                await store_location(
+                    redis,
+                    db,
+                    DEMO_RIDER_ID,
+                    DEMO_LOCATION[0],
+                    DEMO_LOCATION[1],
+                )
+        except (SQLAlchemyError, OSError):
+            logger.exception("Demo rider heartbeat failed; retrying in 5 seconds")
+            await asyncio.sleep(5)
+        else:
+            await asyncio.sleep(30)
 
 
 @asynccontextmanager
@@ -56,12 +65,6 @@ async def lifespan(app: FastAPI):
     worker_task = None
     demo_presence_task = None
     if settings.demo_mode:
-        from app.core.demo import DEMO_LOCATION, DEMO_RIDER_ID
-
-        async with SessionLocal() as db:
-            await store_location(
-                redis, db, DEMO_RIDER_ID, DEMO_LOCATION[0], DEMO_LOCATION[1]
-            )
         worker_task = asyncio.create_task(worker_loop(SessionLocal, redis))
         demo_presence_task = asyncio.create_task(maintain_demo_rider_presence(redis))
     elif settings.run_embedded_worker:
