@@ -36,9 +36,20 @@ docker compose up --build
 ```
 
 The local Compose API container applies database migrations before starting.
-The production Docker image does not run migrations at startup; run
-`cd backend && alembic upgrade head` once as a release step before starting
-the API.
+The production Docker image applies migrations before starting the API, and
+seeds the demo dataset first when `DEMO_MODE=true`. For a Render Docker web
+service, use `python -m app.entrypoint` as the Start Command (or leave it blank
+to use the Dockerfile default). For the demo service, if a Pre-Deploy Command
+is configured, set it to
+`python -m alembic upgrade head && python -m app.seed_demo` and set the Start
+Command to `python -m app.main` instead. A failed migration or demo seed
+prevents the API and its database-dependent background workers from starting.
+
+Alembic reads the same `active_database_url` as the API, so `DEMO_MODE=true`
+selects `DEMO_DATABASE_URL` when set and otherwise uses `DATABASE_URL`. Keep
+the Render environment variables for the migration and API commands identical.
+`alembic upgrade head` applies only unapplied revisions; it does not drop
+existing tables or data.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
 The API root and `/health` endpoint return service status and can be used for

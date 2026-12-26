@@ -21,4 +21,4 @@ COPY --chown=app:app alembic.ini .
 
 EXPOSE 8000
 USER app
-CMD ["python", "-m", "app.main"]
+CMD ["python", "-m", "app.entrypoint"]

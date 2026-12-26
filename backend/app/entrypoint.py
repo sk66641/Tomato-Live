@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 import uvicorn
@@ -5,10 +6,17 @@ from alembic import command
 from alembic.config import Config
 
 from app.core.config import settings
+from app.seed_demo import seed_demo_data
+
+
+def initialize_database() -> None:
+    command.upgrade(Config("alembic.ini"), "head")
+    if settings.demo_mode:
+        asyncio.run(seed_demo_data())
 
 
 def main() -> None:
-    command.upgrade(Config("alembic.ini"), "head")
+    initialize_database()
     uvicorn.run(
         "app.main:app",
         host=settings.api_host,
