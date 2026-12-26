@@ -137,22 +137,24 @@ and pay through Razorpay Checkout.
 ### Open evaluation mode
 
 `DEMO_MODE` is off by default. To offer public evaluation, run a separate API
-deployment with `DEMO_MODE=true` and point its `DEMO_DATABASE_URL` and
-`DEMO_REDIS_URL` to dedicated, empty demo services. Never point either demo
-service at production data or Redis. The API refuses demo mode unless both
-URLs are configured and distinct from `DATABASE_URL` and `REDIS_URL`; outside
-development the demo database must be PostgreSQL and demo Redis must be remote.
-Configure the deployment's normal database and Redis variables as separate
-valid service URLs as well; demo-mode application traffic, migrations, and the
-worker use the demo URLs.
+deployment with `DEMO_MODE=true`. If `DATABASE_URL` and `REDIS_URL` already
+point exclusively to demo services, leave `DEMO_DATABASE_URL` and
+`DEMO_REDIS_URL` blank or set both overrides to those same URLs. Otherwise,
+set both demo override URLs to dedicated demo services, distinct from the
+normal database and Redis URLs. Never point demo mode at production data or Redis.
+Outside development, the active database must be PostgreSQL and active Redis
+must be remote. Demo-mode application traffic, migrations, and the worker use
+the selected active URLs.
 
 On the demo deployment:
 
 1. Keep Supabase authentication configured as usual. Every verified signed-in
    user can select Customer, Restaurant, Delivery Partner, or Administrator;
    this does not change Supabase metadata or grant roles on the production API.
-2. Set `DEMO_MODE=true`, configure isolated demo database and Redis URLs, and
-   keep `SUPABASE_SERVICE_ROLE_KEY` unset.
+2. Set `DEMO_MODE=true`. Leave both demo override URLs blank or set them equal
+   to the existing URLs when those services are already dedicated to demo.
+   Otherwise configure both overrides with isolated demo URLs. Keep
+   `SUPABASE_SERVICE_ROLE_KEY` unset.
 3. Before starting the API, apply migrations and seed the isolated dataset:
 
    ```sh
@@ -179,6 +181,26 @@ To turn demo mode off, set `DEMO_MODE=false` and restart the API. The normal
 database, Redis, payment configuration, verified app-metadata role checks,
 ownership rules, and onboarding/approval flows remain in effect. Keep the
 demo deployment and its URLs separate from the production deployment.
+
+#### Render troubleshooting
+
+An API log ending in `OSError: [Errno 101] Network is unreachable` during
+`asyncpg` connection setup means the configured PostgreSQL host cannot be
+reached from that API service; it is not an authentication-token error. In
+demo mode, the API, migrations, and demo-user registry use `DEMO_DATABASE_URL`
+when set, otherwise `DATABASE_URL`; Redis follows the same override/fallback
+rule. Check that the API and its PostgreSQL and Redis services are in the same
+Render workspace and region, and use their **Internal** connection URLs. If
+they cannot share Render's private network, use the database's **External**
+URL and verify its access controls.
+
+Set `CORS_ORIGINS` to the exact deployed frontend origin, for example
+`https://your-frontend.onrender.com`, then redeploy the API. In the browser,
+`GET /api/me` should return `"demo_mode": true` and synthetic workspace IDs.
+If a Restaurant or Delivery Partner request still uses a real Supabase UUID
+instead of the seeded demo profile ID, the browser is reaching an API with demo
+mode disabled or a stale frontend build; do not fix that by granting a real
+production role.
 
 For production builds, set `VITE_API_BASE_URL`,
 `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` at build time. The frontend
@@ -209,7 +231,7 @@ flow.
 | `DATABASE_URL` | Async SQLAlchemy DSN; production uses `postgresql+asyncpg` |
 | `REDIS_URL` | Redis connection URL |
 | `DEMO_MODE` | Enables the isolated open-evaluation environment; defaults to `false` |
-| `DEMO_DATABASE_URL` / `DEMO_REDIS_URL` | Required, separate database and Redis targets when demo mode is enabled |
+| `DEMO_DATABASE_URL` / `DEMO_REDIS_URL` | Optional paired overrides; both blank reuses `DATABASE_URL` and `REDIS_URL` |
 | `APP_ENV` | `development`, `staging`, or `production`; non-development modes validate deployment settings |
 | `SUPABASE_URL` | Supabase project URL used for JWKS token verification |
 | `SUPABASE_JWT_AUDIENCE` | Expected JWT audience (default `authenticated`) |

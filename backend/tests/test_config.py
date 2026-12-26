@@ -75,7 +75,7 @@ def test_staging_configuration_requires_razorpay_test_credentials():
     assert settings.app_env == "staging"
 
 
-def test_demo_mode_requires_separate_database_and_redis_urls():
+def test_demo_mode_uses_dedicated_database_and_redis_overrides_when_configured():
     settings = Settings(
         _env_file=None,
         demo_mode=True,
@@ -89,10 +89,38 @@ def test_demo_mode_requires_separate_database_and_redis_urls():
     assert settings.active_redis_url.endswith("/1")
 
 
+def test_demo_mode_reuses_primary_database_and_redis_when_overrides_are_blank():
+    settings = Settings(
+        _env_file=None,
+        demo_mode=True,
+        database_url="sqlite+aiosqlite:///./tomato-demo.db",
+        redis_url="redis://localhost:6379/1",
+        demo_database_url="",
+        demo_redis_url="",
+    )
+
+    assert settings.active_database_url == settings.database_url
+    assert settings.active_redis_url == settings.redis_url
+
+
+def test_demo_mode_accepts_explicit_reuse_of_primary_urls():
+    settings = Settings(
+        _env_file=None,
+        demo_mode=True,
+        database_url="sqlite+aiosqlite:///./tomato-demo.db",
+        redis_url="redis://localhost:6379/1",
+        demo_database_url="sqlite+aiosqlite:///./tomato-demo.db",
+        demo_redis_url="redis://localhost:6379/1",
+    )
+
+    assert settings.active_database_url == settings.database_url
+    assert settings.active_redis_url == settings.redis_url
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"demo_database_url": None, "demo_redis_url": None},
+        {"demo_database_url": "sqlite+aiosqlite:///./tomato-demo.db"},
         {
             "database_url": "sqlite+aiosqlite:///./tomato.db",
             "redis_url": "redis://localhost:6379/0",

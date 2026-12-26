@@ -41,15 +41,13 @@ class Settings(BaseSettings):
     @property
     def active_database_url(self) -> str:
         if self.demo_mode:
-            assert self.demo_database_url is not None
-            return self.demo_database_url
+            return self.demo_database_url or self.database_url
         return self.database_url
 
     @property
     def active_redis_url(self) -> str:
         if self.demo_mode:
-            assert self.demo_redis_url is not None
-            return self.demo_redis_url
+            return self.demo_redis_url or self.redis_url
         return self.redis_url
 
     @model_validator(mode="after")
@@ -64,32 +62,31 @@ class Settings(BaseSettings):
                     "JWT_SECRET must be a non-default secret of at least 32 bytes "
                     "when demo mode is enabled"
                 )
-            if not self.demo_database_url or not self.demo_redis_url:
+            if bool(self.demo_database_url) != bool(self.demo_redis_url):
                 problems.append(
-                    "DEMO_DATABASE_URL and DEMO_REDIS_URL are required when "
-                    "DEMO_MODE is enabled"
+                    "DEMO_DATABASE_URL and DEMO_REDIS_URL must both be set or "
+                    "both be empty to reuse DATABASE_URL and REDIS_URL"
                 )
-            else:
+            elif self.demo_database_url and self.demo_redis_url:
                 live_database = urlparse(self.database_url)
                 demo_database = urlparse(self.demo_database_url)
-                if (
+                same_database = (
                     live_database.hostname == demo_database.hostname
                     and live_database.port == demo_database.port
                     and live_database.path == demo_database.path
-                ):
-                    problems.append(
-                        "DEMO_DATABASE_URL must identify a separate database"
-                    )
+                )
 
                 live_redis = urlparse(self.redis_url)
                 demo_redis = urlparse(self.demo_redis_url)
-                if (
+                same_redis = (
                     live_redis.hostname == demo_redis.hostname
                     and live_redis.port == demo_redis.port
                     and live_redis.path == demo_redis.path
-                ):
+                )
+                if same_database != same_redis:
                     problems.append(
-                        "DEMO_REDIS_URL must identify a separate Redis database"
+                        "Demo database and Redis overrides must either both reuse "
+                        "the primary URLs or both point to separate demo services"
                     )
                 if self.app_env != "development" and (
                     not self.demo_database_url.startswith("postgresql+asyncpg://")
