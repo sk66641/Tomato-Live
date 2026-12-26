@@ -9,7 +9,12 @@ def test_entrypoint_migrates_and_seeds_before_starting_server(monkeypatch):
     async def seed_demo():
         events.append("seed")
 
+    class FakeEngine:
+        async def dispose(self):
+            events.append("dispose")
+
     monkeypatch.setattr(entrypoint.settings, "demo_mode", True)
+    monkeypatch.setattr(entrypoint, "engine", FakeEngine())
     monkeypatch.setattr(
         entrypoint.command,
         "upgrade",
@@ -24,7 +29,38 @@ def test_entrypoint_migrates_and_seeds_before_starting_server(monkeypatch):
 
     entrypoint.main()
 
-    assert events == ["migrate", "seed", "server"]
+    assert events == ["migrate", "seed", "dispose", "server"]
+
+
+def test_entrypoint_disposes_engine_and_stops_if_demo_seed_fails(monkeypatch):
+    events = []
+
+    async def fail_seed():
+        events.append("seed")
+        raise RuntimeError("seed failed")
+
+    class FakeEngine:
+        async def dispose(self):
+            events.append("dispose")
+
+    monkeypatch.setattr(entrypoint.settings, "demo_mode", True)
+    monkeypatch.setattr(
+        entrypoint.command,
+        "upgrade",
+        lambda *_args: events.append("migrate"),
+    )
+    monkeypatch.setattr(entrypoint, "seed_demo_data", fail_seed)
+    monkeypatch.setattr(entrypoint, "engine", FakeEngine())
+    monkeypatch.setattr(
+        entrypoint.uvicorn,
+        "run",
+        lambda *_args, **_kwargs: pytest.fail("server started after seed failure"),
+    )
+
+    with pytest.raises(RuntimeError, match="seed failed"):
+        entrypoint.main()
+
+    assert events == ["migrate", "seed", "dispose"]
 
 
 def test_entrypoint_does_not_start_server_when_migration_fails(monkeypatch):
