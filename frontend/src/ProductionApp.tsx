@@ -1,6 +1,13 @@
 import type { Session } from "@supabase/supabase-js";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bike,
+  ShoppingBag,
+  Store,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   API_BASE_URL,
   ApiError,
@@ -9,11 +16,12 @@ import {
   describeError,
 } from "./client";
 import { supabase } from "./supabase";
-import type { OrderOut } from "./types";
+import type { OrderOut, Workspace, WorkspaceApplication } from "./types";
 
 interface CurrentUser {
   id: string;
   role: "customer" | "restaurant" | "rider" | "admin";
+  roles: Workspace[];
 }
 
 interface Restaurant {
@@ -30,6 +38,43 @@ interface MenuItem {
   description: string | null;
   price: number;
   is_available: boolean;
+}
+
+const WORKSPACE_STORAGE_KEY = "tomato-live-workspace";
+const WORKSPACES: Workspace[] = ["customer", "restaurant", "rider", "admin"];
+
+function readWorkspace(): Workspace | null {
+  const queryWorkspace = new URLSearchParams(window.location.search).get("workspace");
+  if (queryWorkspace && WORKSPACES.includes(queryWorkspace as Workspace)) {
+    return queryWorkspace as Workspace;
+  }
+  try {
+    const storedWorkspace = sessionStorage.getItem(WORKSPACE_STORAGE_KEY);
+    return storedWorkspace && WORKSPACES.includes(storedWorkspace as Workspace)
+      ? (storedWorkspace as Workspace)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeWorkspace(workspace: Workspace | null, replace = false) {
+  const url = new URL(window.location.href);
+  if (workspace) {
+    url.searchParams.set("workspace", workspace);
+  } else {
+    url.searchParams.delete("workspace");
+  }
+  window.history[replace ? "replaceState" : "pushState"]({}, "", url);
+  try {
+    if (workspace) {
+      sessionStorage.setItem(WORKSPACE_STORAGE_KEY, workspace);
+    } else {
+      sessionStorage.removeItem(WORKSPACE_STORAGE_KEY);
+    }
+  } catch {
+    // URL state still supports direct navigation when session storage is unavailable.
+  }
 }
 
 interface RazorpayOrder {
@@ -89,10 +134,25 @@ export default function ProductionApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
+  const [selectedWorkspace, setSelectedWorkspace] = useState<Workspace | null>(
+    readWorkspace,
+  );
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [notice, setNotice] = useState("");
+  const [applicationBusy, setApplicationBusy] = useState(false);
+  const [restaurantApplicationForm, setRestaurantApplicationForm] = useState({
+    name: "",
+    lat: "",
+    lng: "",
+  });
+  const [restaurantProfileForm, setRestaurantProfileForm] = useState({
+    name: "",
+    lat: "",
+    lng: "",
+  });
+  const [vehicleType, setVehicleType] = useState("");
   const [restaurantId, setRestaurantId] = useState("");
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [dropoffLat, setDropoffLat] = useState("");
@@ -111,6 +171,7 @@ export default function ProductionApp() {
   });
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [newRider, setNewRider] = useState({ id: "", capacity: "1" });
+  const refreshedApplications = useRef(new Set<string>());
 
   useEffect(() => {
     if (!supabase) {
@@ -121,7 +182,11 @@ export default function ProductionApp() {
     let active = true;
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
+        setSelectedWorkspace(null);
+        writeWorkspace(null, true);
+      }
       setSession(nextSession);
       setNotice("");
       void queryClient.invalidateQueries();
@@ -146,6 +211,18 @@ export default function ProductionApp() {
     };
   }, [queryClient]);
 
+  useEffect(() => {
+    const handlePopState = () => setSelectedWorkspace(readWorkspace());
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  function chooseWorkspace(workspace: Workspace | null) {
+    setSelectedWorkspace(workspace);
+    writeWorkspace(workspace);
+    setNotice("");
+  }
+
   const token = session?.access_token ?? "";
   const userQuery = useQuery({
     queryKey: ["current-user", token],
@@ -155,30 +232,64 @@ export default function ProductionApp() {
     retry: false,
   });
   const user = userQuery.data;
+  const applicationsQuery = useQuery({
+    queryKey: ["workspace-applications", token],
+    enabled: Boolean(user),
+    refetchInterval: 10000,
+    queryFn: () =>
+      apiRequest<WorkspaceApplication[]>("/api/workspace-applications/mine", {
+        headers: authHeaders(token, "customer"),
+      }),
+  });
+  const applications = applicationsQuery.data ?? [];
+  const adminApplicationsQuery = useQuery({
+    queryKey: ["admin-workspace-applications", token],
+    enabled: Boolean(user && selectedWorkspace === "admin"),
+    queryFn: () =>
+      apiRequest<WorkspaceApplication[]>("/api/admin/workspace-applications", {
+        headers: authHeaders(token, "admin"),
+      }),
+  });
   const restaurantsQuery = useQuery({
     queryKey: ["restaurants"],
     enabled: Boolean(user),
-    queryFn: () => apiRequest<Restaurant[]>("/api/restaurants"),
+    queryFn: () => apiRequest<Restaurant[]>("/restaurants"),
   });
   const restaurants = restaurantsQuery.data ?? [];
+  const ownedRestaurant = restaurants.find((item) => item.id === user?.id);
   const selectedRestaurant = restaurants.find((item) => item.id === restaurantId);
   const menuQuery = useQuery({
-    queryKey: ["menu", restaurantId, user?.role],
-    enabled: Boolean(user && restaurantId),
+    queryKey: ["menu", restaurantId, selectedWorkspace],
+    enabled: Boolean(
+      user && restaurantId && (selectedWorkspace === "customer" || selectedWorkspace === "admin"),
+    ),
     queryFn: () =>
       apiRequest<MenuItem[]>(
-        user?.role === "admin"
+        selectedWorkspace === "admin"
           ? `/api/admin/restaurants/${encodeURIComponent(restaurantId)}/menu`
-          : `/api/restaurants/${encodeURIComponent(restaurantId)}/menu`,
-        user?.role === "admin" ? { headers: authHeaders(token) } : {},
+          : `/restaurants/${encodeURIComponent(restaurantId)}/menu`,
+        selectedWorkspace === "admin"
+          ? { headers: authHeaders(token, "admin") }
+          : {},
       ),
   });
   const ordersQuery = useQuery({
-    queryKey: ["orders", token],
-    enabled: Boolean(user),
+    queryKey: ["orders", token, selectedWorkspace],
+    enabled: Boolean(user && selectedWorkspace),
     queryFn: () =>
-      apiRequest<OrderOut[]>("/api/orders", { headers: authHeaders(token) }),
+      apiRequest<OrderOut[]>("/api/orders", {
+        headers: authHeaders(token, selectedWorkspace ?? undefined),
+      }),
     refetchInterval: 5000,
+  });
+  const ownedMenuQuery = useQuery({
+    queryKey: ["owned-menu", token, user?.id],
+    enabled: Boolean(user && selectedWorkspace === "restaurant"),
+    queryFn: () =>
+      apiRequest<MenuItem[]>(
+        `/restaurants/${encodeURIComponent(user!.id)}/menu`,
+        { headers: authHeaders(token, "restaurant") },
+      ),
   });
   const menuItems = menuQuery.data ?? [];
   const cartTotal = useMemo(
@@ -192,14 +303,50 @@ export default function ProductionApp() {
 
   const riderOffersQuery = useQuery({
     queryKey: ["rider-offers", token, user?.id],
-    enabled: user?.role === "rider",
+    enabled: selectedWorkspace === "rider" && Boolean(user),
     queryFn: () =>
       apiRequest<{ offers: Array<{ offer_id: string; order_id: string }> }>(
         `/api/riders/${encodeURIComponent(user!.id)}/offers`,
-        { headers: authHeaders(token) },
+        { headers: authHeaders(token, "rider") },
       ),
     refetchInterval: 5000,
   });
+
+  useEffect(() => {
+    if (!ownedRestaurant) return;
+    setRestaurantProfileForm({
+      name: ownedRestaurant.name,
+      lat: String(ownedRestaurant.lat),
+      lng: String(ownedRestaurant.lng),
+    });
+  }, [ownedRestaurant]);
+
+  useEffect(() => {
+    if (!supabase || !user || !applicationsQuery.data) return;
+    const approvedApplication = applicationsQuery.data.find(
+      (application) =>
+        application.status === "approved" &&
+        !user.roles.includes(application.workspace),
+    );
+    if (!approvedApplication) return;
+    const refreshKey = `${user.id}:${approvedApplication.workspace}`;
+    if (refreshedApplications.current.has(refreshKey)) return;
+    void supabase.auth
+      .refreshSession()
+      .then(({ data, error }) => {
+        if (error) {
+          setNotice(error.message);
+          return;
+        }
+        if (!data.session) {
+          setNotice("Approved access could not be refreshed. Sign in again to continue.");
+          return;
+        }
+        refreshedApplications.current.add(refreshKey);
+        setSession(data.session);
+      })
+      .catch((error: unknown) => setNotice(describeError(error)));
+  }, [applicationsQuery.data, user]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -218,11 +365,11 @@ export default function ProductionApp() {
         if (error) throw error;
         if (!data.session) {
           setNotice(
-            "Check your email to confirm the account. An administrator must assign your app role before you can use the service.",
+            "Check your email to confirm your account, then sign in to choose a workspace.",
           );
         } else {
           setNotice(
-            "Account created. An administrator must assign your app role before you can use the service.",
+            "Account created. Check your email to confirm your address, then sign in to choose a workspace.",
           );
         }
       }
@@ -249,6 +396,146 @@ export default function ProductionApp() {
     } catch (error) {
       setNotice(describeError(error));
       setAuthBusy(false);
+    }
+  }
+
+  async function submitRestaurantApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setApplicationBusy(true);
+    setNotice("");
+    try {
+      await apiRequest<WorkspaceApplication>(
+        "/api/workspace-applications/restaurant",
+        {
+          method: "POST",
+          headers: authHeaders(token, "customer"),
+          body: JSON.stringify({
+            restaurant_name: restaurantApplicationForm.name,
+            lat: Number(restaurantApplicationForm.lat),
+            lng: Number(restaurantApplicationForm.lng),
+          }),
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-applications", token],
+      });
+      setNotice("Restaurant application submitted for review.");
+    } catch (error) {
+      setNotice(describeError(error));
+    } finally {
+      setApplicationBusy(false);
+    }
+  }
+
+  async function submitRiderApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setApplicationBusy(true);
+    setNotice("");
+    try {
+      await apiRequest<WorkspaceApplication>(
+        "/api/workspace-applications/rider",
+        {
+          method: "POST",
+          headers: authHeaders(token, "customer"),
+          body: JSON.stringify({ vehicle_type: vehicleType }),
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["workspace-applications", token],
+      });
+      setNotice("Delivery partner application submitted for review.");
+    } catch (error) {
+      setNotice(describeError(error));
+    } finally {
+      setApplicationBusy(false);
+    }
+  }
+
+  async function reviewWorkspaceApplication(
+    application: WorkspaceApplication,
+    decision: "approved" | "rejected",
+  ) {
+    try {
+      await apiRequest<WorkspaceApplication>(
+        `/api/admin/workspace-applications/${encodeURIComponent(application.id)}/review`,
+        {
+          method: "POST",
+          headers: authHeaders(token, "admin"),
+          body: JSON.stringify({ decision }),
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["admin-workspace-applications", token],
+      });
+      setNotice(`Application ${decision}.`);
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function createOwnerMenuItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) return;
+    try {
+      await apiRequest(
+        `/restaurants/${encodeURIComponent(user.id)}/menu`,
+        {
+          method: "POST",
+          headers: authHeaders(token, "restaurant"),
+          body: JSON.stringify({
+            name: newMenuItem.name,
+            description: newMenuItem.description || null,
+            price: newMenuItem.price,
+          }),
+        },
+      );
+      setNewMenuItem({ name: "", description: "", price: "" });
+      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, user.id] });
+      setNotice("Menu item added.");
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function updateOwnerMenuItem(item: MenuItem, changes: Partial<MenuItem>) {
+    if (!user) return;
+    try {
+      await apiRequest(
+        `/restaurants/${encodeURIComponent(user.id)}/menu/${encodeURIComponent(item.id)}`,
+        {
+          method: "PATCH",
+          headers: authHeaders(token, "restaurant"),
+          body: JSON.stringify(changes),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, user.id] });
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function updateOwnerRestaurantProfile(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    if (!user) return;
+    try {
+      await apiRequest(
+        `/restaurants/${encodeURIComponent(user.id)}`,
+        {
+          method: "PATCH",
+          headers: authHeaders(token, "restaurant"),
+          body: JSON.stringify({
+            name: restaurantProfileForm.name,
+            lat: Number(restaurantProfileForm.lat),
+            lng: Number(restaurantProfileForm.lng),
+          }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["restaurants"] });
+      setNotice("Restaurant profile updated.");
+    } catch (error) {
+      setNotice(describeError(error));
     }
   }
 
@@ -290,7 +577,7 @@ export default function ProductionApp() {
         {
           method: "POST",
           headers: {
-            ...authHeaders(session.access_token),
+            ...authHeaders(session.access_token, "customer"),
             "Idempotency-Key": crypto.randomUUID(),
           },
           body: JSON.stringify({
@@ -317,7 +604,7 @@ export default function ProductionApp() {
       "/api/payments/orders",
       {
         method: "POST",
-        headers: authHeaders(currentSession.access_token),
+        headers: authHeaders(currentSession.access_token, "customer"),
         body: JSON.stringify({ order_id: order.id }),
       },
     );
@@ -348,7 +635,7 @@ export default function ProductionApp() {
         `/api/orders/${encodeURIComponent(orderId)}/status`,
         {
           method: "POST",
-          headers: authHeaders(token),
+          headers: authHeaders(token, selectedWorkspace ?? undefined),
           body: JSON.stringify({ status }),
         },
       );
@@ -364,7 +651,7 @@ export default function ProductionApp() {
     try {
       await apiRequest(
         `/api/riders/${encodeURIComponent(user.id)}/offers/${encodeURIComponent(offerId)}/accept`,
-        { method: "POST", headers: authHeaders(token) },
+        { method: "POST", headers: authHeaders(token, "rider") },
       );
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
       setNotice("Delivery offer accepted.");
@@ -385,7 +672,7 @@ export default function ProductionApp() {
             `/api/riders/${encodeURIComponent(user.id)}/location`,
             {
               method: "POST",
-              headers: authHeaders(token),
+              headers: authHeaders(token, "rider"),
               body: JSON.stringify({ lat: coords.latitude, lng: coords.longitude }),
             },
           );
@@ -406,7 +693,7 @@ export default function ProductionApp() {
         "/api/admin/restaurants",
         {
           method: "POST",
-          headers: authHeaders(token),
+          headers: authHeaders(token, "admin"),
           body: JSON.stringify({
             id: newRestaurant.id,
             name: newRestaurant.name,
@@ -431,7 +718,7 @@ export default function ProductionApp() {
         `/api/admin/restaurants/${encodeURIComponent(restaurantId)}/menu`,
         {
           method: "POST",
-          headers: authHeaders(token),
+          headers: authHeaders(token, "admin"),
           body: JSON.stringify({
             ...newMenuItem,
             price: newMenuItem.price,
@@ -452,7 +739,7 @@ export default function ProductionApp() {
         `/api/admin/menu/${encodeURIComponent(item.id)}`,
         {
           method: "PATCH",
-          headers: authHeaders(token),
+          headers: authHeaders(token, "admin"),
           body: JSON.stringify(changes),
         },
       );
@@ -475,7 +762,7 @@ export default function ProductionApp() {
         "/api/admin/riders",
         {
           method: "POST",
-          headers: authHeaders(token),
+          headers: authHeaders(token, "admin"),
           body: JSON.stringify({
             id: newRider.id,
             capacity: Number(newRider.capacity),
@@ -561,9 +848,9 @@ export default function ProductionApp() {
       <main className="production-auth">
         <section className="production-card production-auth-card">
           <div className="eyebrow">ACCOUNT SETUP</div>
-          <h1>{roleMissing ? "Role assignment required" : "Unable to verify account"}</h1>
+          <h1>{roleMissing ? "Account access needs attention" : "Unable to verify account"}</h1>
           <p>{roleMissing
-            ? "Ask an administrator to set app_metadata.tomato_role to customer, restaurant, rider, or admin, then sign in again."
+            ? "The account has an unsupported server-assigned workspace role. Contact an administrator."
             : tokenRejected
               ? "The API rejected this session token. Verify that the backend SUPABASE_URL matches the project used by the frontend, then sign out and sign in again."
             : "The API could not verify this Supabase session. Check your connection or sign in again."}</p>
@@ -576,20 +863,259 @@ export default function ProductionApp() {
     );
   }
 
+  if (applicationsQuery.isLoading) {
+    return <main className="production-shell"><p>Loading workspace access…</p></main>;
+  }
+
+  if (!selectedWorkspace) {
+    const workspaceCards: Array<{
+      workspace: Exclude<Workspace, "admin">;
+      title: string;
+      description: string;
+      icon: typeof ShoppingBag;
+    }> = [
+      {
+        workspace: "customer",
+        title: "Customer",
+        description: "Browse restaurants, explore menus, place orders and track deliveries.",
+        icon: ShoppingBag,
+      },
+      {
+        workspace: "restaurant",
+        title: "Restaurant",
+        description: "Manage your restaurant profile, menus, incoming orders and operations.",
+        icon: Store,
+      },
+      {
+        workspace: "rider",
+        title: "Delivery Partner",
+        description: "View available deliveries, accept orders and update delivery status.",
+        icon: Bike,
+      },
+    ];
+    return (
+      <main className="workspace-picker-shell">
+        <section className="workspace-picker">
+          <div className="eyebrow">TOMATO LIVE</div>
+          <h1>Welcome to Tomato Live!</h1>
+          <p>Choose a workspace to continue. You can switch at any time without signing out.</p>
+          <div className="workspace-card-grid">
+            {workspaceCards.map(({ workspace, title, description, icon: Icon }) => {
+              const application = applications.find(
+                (item) => item.workspace === workspace,
+              );
+              const approved = user.roles.includes(workspace);
+              const action = approved
+                ? "Open workspace"
+                : application?.status === "pending"
+                  ? "Application pending"
+                  : application?.status === "approved"
+                    ? "Approval complete"
+                    : application?.status === "rejected"
+                      ? "Review and resubmit"
+                      : "Apply for access";
+              return (
+                <button
+                  className={`workspace-choice${approved || workspace === "customer" ? " workspace-choice--available" : ""}`}
+                  key={workspace}
+                  type="button"
+                  onClick={() => chooseWorkspace(workspace)}
+                >
+                  <Icon aria-hidden="true" size={26} />
+                  <span className="workspace-choice__title">{title}</span>
+                  <span className="workspace-choice__description">{description}</span>
+                  <span className="workspace-choice__action">
+                    {action}<ArrowRight aria-hidden="true" size={16} />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {user.roles.includes("admin") && (
+            <button
+              className="production-link"
+              type="button"
+              onClick={() => chooseWorkspace("admin")}
+            >
+              Open administrator tools
+            </button>
+          )}
+          {notice && <p className="production-notice" role="status">{notice}</p>}
+        </section>
+      </main>
+    );
+  }
+
+  if (!user.roles.includes(selectedWorkspace)) {
+    const application = applications.find(
+      (item) => item.workspace === selectedWorkspace,
+    );
+    const backButton = (
+      <button
+        className="btn btn--secondary"
+        type="button"
+        onClick={() => chooseWorkspace(null)}
+      >
+        <ArrowLeft aria-hidden="true" size={16} /> Switch workspace
+      </button>
+    );
+    if (selectedWorkspace === "admin") {
+      return (
+        <main className="production-auth">
+          <section className="production-card production-auth-card">
+            <h1>Administrator access required</h1>
+            <p>This workspace is restricted to approved administrators.</p>
+            {backButton}
+          </section>
+        </main>
+      );
+    }
+    return (
+      <main className="production-auth">
+        <section className="production-card production-auth-card">
+          <div className="eyebrow">WORKSPACE ACCESS</div>
+          <h1>
+            {application?.status === "pending"
+              ? "Application pending"
+              : application?.status === "approved"
+                ? "Refreshing approved access"
+                : application?.status === "rejected"
+                  ? "Application needs changes"
+                  : selectedWorkspace === "restaurant"
+                    ? "Register your restaurant"
+                    : "Apply as a delivery partner"}
+          </h1>
+          {application?.status === "pending" ? (
+            <p>Your application is with our team. You can return to Customer workspace while it is reviewed.</p>
+          ) : application?.status === "approved" ? (
+            <p>Your application is approved. Updating your workspace permissions; this should only take a moment.</p>
+          ) : (
+            <p>
+              {selectedWorkspace === "restaurant"
+                ? "Submit your restaurant details. An administrator will review and associate the restaurant with your account."
+                : "Tell us what vehicle you will use. An administrator must approve your delivery partner account before you can access deliveries."}
+            </p>
+          )}
+          {application?.review_notes && (
+            <p className="production-notice">Review note: {application.review_notes}</p>
+          )}
+          {!application || application.status === "rejected" ? (
+            selectedWorkspace === "restaurant" ? (
+              <form className="production-form" onSubmit={submitRestaurantApplication}>
+                <label>
+                  Restaurant name
+                  <input
+                    required
+                    maxLength={200}
+                    value={restaurantApplicationForm.name}
+                    onChange={(event) =>
+                      setRestaurantApplicationForm((value) => ({
+                        ...value,
+                        name: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <div className="production-grid">
+                  <label>
+                    Latitude
+                    <input
+                      required
+                      type="number"
+                      min={-90}
+                      max={90}
+                      step="any"
+                      value={restaurantApplicationForm.lat}
+                      onChange={(event) =>
+                        setRestaurantApplicationForm((value) => ({
+                          ...value,
+                          lat: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label>
+                    Longitude
+                    <input
+                      required
+                      type="number"
+                      min={-180}
+                      max={180}
+                      step="any"
+                      value={restaurantApplicationForm.lng}
+                      onChange={(event) =>
+                        setRestaurantApplicationForm((value) => ({
+                          ...value,
+                          lng: event.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <button className="btn btn--primary" disabled={applicationBusy}>
+                  {applicationBusy ? "Submitting…" : "Submit restaurant application"}
+                </button>
+              </form>
+            ) : (
+              <form className="production-form" onSubmit={submitRiderApplication}>
+                <label>
+                  Vehicle type
+                  <select
+                    required
+                    value={vehicleType}
+                    onChange={(event) => setVehicleType(event.target.value)}
+                  >
+                    <option value="">Choose a vehicle</option>
+                    <option value="Bicycle">Bicycle</option>
+                    <option value="Motorcycle">Motorcycle</option>
+                    <option value="Car">Car</option>
+                  </select>
+                </label>
+                <button className="btn btn--primary" disabled={applicationBusy}>
+                  {applicationBusy ? "Submitting…" : "Submit delivery partner application"}
+                </button>
+              </form>
+            )
+          ) : null}
+          {notice && <p className="production-notice" role="status">{notice}</p>}
+          {backButton}
+        </section>
+      </main>
+    );
+  }
+
+  if (selectedWorkspace === "admin" && adminApplicationsQuery.isLoading) {
+    return <main className="production-shell"><p>Loading administrator tools…</p></main>;
+  }
+
   const orders = ordersQuery.data ?? [];
-  const customerOrders = user.role === "customer";
+  const customerOrders = selectedWorkspace === "customer";
+  const workspaceTitle = {
+    customer: "Customer",
+    restaurant: "Restaurant",
+    rider: "Delivery Partner",
+    admin: "Administrator",
+  }[selectedWorkspace];
 
   return (
     <main className="production-shell">
       <header className="production-header">
         <div>
           <div className="eyebrow">TOMATO LIVE</div>
-          <h1>{user.role[0].toUpperCase() + user.role.slice(1)} workspace</h1>
+          <h1>{workspaceTitle} workspace</h1>
           <p>{session.user.email} · {user.id}</p>
         </div>
-        <button className="btn btn--secondary" onClick={() => void signOut()}>
-          Sign out
-        </button>
+        <div className="production-actions">
+          <button
+            className="btn btn--secondary"
+            onClick={() => chooseWorkspace(null)}
+          >
+            Switch Workspace
+          </button>
+          <button className="btn btn--secondary" onClick={() => void signOut()}>
+            Sign out
+          </button>
+        </div>
       </header>
 
       {notice && <p className="production-notice" role="status">{notice}</p>}
@@ -652,24 +1178,144 @@ export default function ProductionApp() {
         </section>
       )}
 
-      {user.role === "restaurant" && (
-        <section className="production-card">
-          <h2>Restaurant orders</h2>
-          <OrderList
-            orders={orders}
-            onStatus={updateOrderStatus}
-            actions={(order) =>
-              order.status === "PLACED" && order.payment_status === "PAID"
-                ? [["ACCEPTED", "Accept"]]
-                : order.status === "ACCEPTED"
-                  ? [["READY", "Mark ready"]]
-                  : []
-            }
-          />
-        </section>
+      {selectedWorkspace === "restaurant" && (
+        <>
+          <section className="production-card">
+            <h2>Restaurant profile</h2>
+            <form className="production-form" onSubmit={updateOwnerRestaurantProfile}>
+              <label>
+                Restaurant name
+                <input
+                  required
+                  value={restaurantProfileForm.name}
+                  onChange={(event) =>
+                    setRestaurantProfileForm((value) => ({
+                      ...value,
+                      name: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <div className="production-grid">
+                <label>
+                  Latitude
+                  <input
+                    required
+                    type="number"
+                    min={-90}
+                    max={90}
+                    step="any"
+                    value={restaurantProfileForm.lat}
+                    onChange={(event) =>
+                      setRestaurantProfileForm((value) => ({
+                        ...value,
+                        lat: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <label>
+                  Longitude
+                  <input
+                    required
+                    type="number"
+                    min={-180}
+                    max={180}
+                    step="any"
+                    value={restaurantProfileForm.lng}
+                    onChange={(event) =>
+                      setRestaurantProfileForm((value) => ({
+                        ...value,
+                        lng: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+              <button className="btn btn--primary">Save profile</button>
+            </form>
+          </section>
+          <section className="production-card">
+            <h2>Menu</h2>
+            {ownedMenuQuery.isLoading && <p>Loading your menu…</p>}
+            {(ownedMenuQuery.data ?? []).map((item) => (
+              <div className="production-row" key={item.id}>
+                <span>{item.name} · {currency(item.price)}</span>
+                <button
+                  className="btn btn--secondary"
+                  onClick={() =>
+                    void updateOwnerMenuItem(item, {
+                      is_available: !item.is_available,
+                    })
+                  }
+                >
+                  {item.is_available ? "Hide" : "Publish"}
+                </button>
+              </div>
+            ))}
+            <form className="production-form" onSubmit={createOwnerMenuItem}>
+              <label>
+                Item name
+                <input
+                  required
+                  value={newMenuItem.name}
+                  onChange={(event) =>
+                    setNewMenuItem((value) => ({
+                      ...value,
+                      name: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label>
+                Description
+                <input
+                  value={newMenuItem.description}
+                  onChange={(event) =>
+                    setNewMenuItem((value) => ({
+                      ...value,
+                      description: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <label>
+                Price (INR)
+                <input
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={newMenuItem.price}
+                  onChange={(event) =>
+                    setNewMenuItem((value) => ({
+                      ...value,
+                      price: event.target.value,
+                    }))
+                  }
+                />
+              </label>
+              <button className="btn btn--primary">Add menu item</button>
+            </form>
+          </section>
+          <section className="production-card">
+            <h2>Restaurant orders</h2>
+            <OrderList
+              orders={orders}
+              onStatus={updateOrderStatus}
+              actions={(order) =>
+                order.status === "PLACED" && order.payment_status === "PAID"
+                  ? [["ACCEPTED", "Accept"]]
+                  : order.status === "ACCEPTED"
+                    ? [["READY", "Mark ready"]]
+                    : []
+              }
+            />
+          </section>
+        </>
       )}
 
-      {user.role === "rider" && (
+      {selectedWorkspace === "rider" && (
         <>
           <section className="production-card">
             <h2>Rider actions</h2>
@@ -701,8 +1347,53 @@ export default function ProductionApp() {
         </>
       )}
 
-      {user.role === "admin" && (
+      {selectedWorkspace === "admin" && (
         <>
+          <section className="production-card">
+            <h2>Workspace applications</h2>
+            {(adminApplicationsQuery.data ?? []).length === 0 ? (
+              <p>No workspace applications yet.</p>
+            ) : (
+              (adminApplicationsQuery.data ?? []).map((application) => (
+                <div className="production-row" key={application.id}>
+                  <div>
+                    <strong>
+                      {application.workspace === "restaurant"
+                        ? application.restaurant_name
+                        : `${application.vehicle_type} delivery partner`}
+                    </strong>
+                    <small>
+                      {application.workspace} · {application.status} · User{" "}
+                      {application.user_id}
+                    </small>
+                    {application.review_notes && (
+                      <small>Review note: {application.review_notes}</small>
+                    )}
+                  </div>
+                  {application.status === "pending" && (
+                    <div className="production-actions">
+                      <button
+                        className="btn btn--primary"
+                        onClick={() =>
+                          void reviewWorkspaceApplication(application, "approved")
+                        }
+                      >
+                        Approve
+                      </button>
+                      <button
+                        className="btn btn--secondary"
+                        onClick={() =>
+                          void reviewWorkspaceApplication(application, "rejected")
+                        }
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </section>
           <section className="production-card">
             <h2>Add restaurant</h2>
             <p>Restaurant ID must be the Supabase user UUID assigned the restaurant role.</p>

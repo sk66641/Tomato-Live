@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { API_BASE_URL, type NetworkLogger } from "./client";
-import type { Location } from "./types";
+import type { Location, Workspace } from "./types";
 
 export interface TrackingState {
   status?: string;
@@ -18,6 +18,7 @@ export function useOrderTracking(
   token: string | undefined,
   onUpdate: (update: TrackingEnvelope) => void,
   log: NetworkLogger,
+  workspace?: Workspace,
 ) {
   const [connection, setConnection] = useState<"connecting" | "live" | "reconnecting" | "idle">("idle");
   const [snapshot, setSnapshot] = useState<TrackingState>({});
@@ -33,6 +34,7 @@ export function useOrderTracking(
       `${API_BASE_URL}/api/orders/${encodeURIComponent(orderId)}/track`,
     );
     url.searchParams.set("token", token);
+    if (workspace) url.searchParams.set("workspace", workspace);
     setConnection("connecting");
     const events = ["snapshot", "location_update", "status_update", "eta_update"];
     let source: EventSource | undefined;
@@ -94,7 +96,7 @@ export function useOrderTracking(
       window.clearTimeout(stableTimer);
       source?.close();
     };
-  }, [log, onUpdate, orderId, token]);
+  }, [log, onUpdate, orderId, token, workspace]);
 
   return { connection, snapshot };
 }

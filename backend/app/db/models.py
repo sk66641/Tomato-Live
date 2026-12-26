@@ -55,6 +55,44 @@ class Restaurant(Base):
     lng: Mapped[float] = mapped_column(Float, nullable=False, default=0)
 
 
+class WorkspaceApplication(Base):
+    __tablename__ = "workspace_applications"
+    __table_args__ = (
+        CheckConstraint(
+            "workspace IN ('restaurant', 'rider')",
+            name="ck_workspace_application_workspace",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_workspace_application_status",
+        ),
+        UniqueConstraint(
+            "user_id", "workspace", name="uq_workspace_application_user_workspace"
+        ),
+        Index("ix_workspace_applications_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    workspace: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
+    restaurant_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    restaurant_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    restaurant_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    vehicle_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    review_notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+
 class MenuItem(Base):
     __tablename__ = "menu_items"
     __table_args__ = (

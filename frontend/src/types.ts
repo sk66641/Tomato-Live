@@ -1,4 +1,21 @@
 export type Role = "customer" | "restaurant" | "rider";
+export type Workspace = Role | "admin";
+
+export interface WorkspaceApplication {
+  id: string;
+  user_id: string;
+  workspace: "restaurant" | "rider";
+  status: "pending" | "approved" | "rejected";
+  restaurant_name: string | null;
+  restaurant_lat: number | null;
+  restaurant_lng: number | null;
+  vehicle_type: string | null;
+  review_notes: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface Actor {
   id: string;

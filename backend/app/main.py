@@ -6,7 +6,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
-from app.api.routes import auth, catalog, eval, orders, payments, riders, support, zones
+from app.api.routes import (
+    auth,
+    catalog,
+    eval,
+    orders,
+    payments,
+    riders,
+    support,
+    workspaces,
+    zones,
+)
 from app.core.config import settings
 from app.core.errors import (
     http_error_handler,
@@ -76,6 +86,8 @@ for route in (
     auth.router,
     catalog.router,
     catalog.admin_router,
+    workspaces.router,
+    workspaces.admin_router,
     orders.router,
     riders.router,
     payments.router,

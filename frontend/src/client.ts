@@ -1,4 +1,4 @@
-import type { ErrorEnvelope, NetworkEntry } from "./types";
+import type { ErrorEnvelope, NetworkEntry, Workspace } from "./types";
 
 const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL;
 if (
@@ -97,8 +97,14 @@ function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
   );
 }
 
-export function authHeaders(token: string): HeadersInit {
-  return { Authorization: `Bearer ${token}` };
+export function authHeaders(
+  token: string,
+  workspace?: Workspace,
+): HeadersInit {
+  return {
+    Authorization: `Bearer ${token}`,
+    ...(workspace ? { "X-Tomato-Workspace": workspace } : {}),
+  };
 }
 
 export function describeError(error: unknown): string {

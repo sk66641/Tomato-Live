@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.security import UserContext
 from app.db.models import (
     DispatchOffer,
     IdempotencyKey,
@@ -182,7 +183,7 @@ async def transition_order(
     db: AsyncSession,
     redis,
     order_id: str,
-    user: dict[str, str],
+    user: UserContext,
     target: str,
 ) -> Order:
     order = await db.scalar(select(Order).where(Order.id == order_id).with_for_update())

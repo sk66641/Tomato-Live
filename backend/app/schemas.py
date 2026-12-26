@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -53,9 +53,57 @@ class RestaurantCreate(BaseModel):
     lng: float = Field(ge=-180, le=180)
 
 
+class RestaurantProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def require_valid_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        for field in ("name", "lat", "lng"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
 class RiderCreate(BaseModel):
     id: str = Field(min_length=1, max_length=36)
     capacity: int = Field(default=1, ge=1, le=10)
+
+
+class RestaurantApplicationCreate(BaseModel):
+    restaurant_name: str = Field(min_length=1, max_length=200)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+
+
+class RiderApplicationCreate(BaseModel):
+    vehicle_type: str = Field(min_length=1, max_length=80)
+
+
+class WorkspaceApplicationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    user_id: str
+    workspace: Literal["restaurant", "rider"]
+    status: Literal["pending", "approved", "rejected"]
+    restaurant_name: str | None
+    restaurant_lat: float | None
+    restaurant_lng: float | None
+    vehicle_type: str | None
+    review_notes: str | None
+    reviewed_by: str | None
+    reviewed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WorkspaceApplicationReview(BaseModel):
+    decision: Literal["approved", "rejected"]
+    review_notes: str | None = Field(default=None, max_length=1000)
 
 
 class MenuItemCreate(BaseModel):

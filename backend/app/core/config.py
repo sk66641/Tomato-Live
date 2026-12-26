@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     webhook_secret: str = "whsec_aiopen_r2_test"
     supabase_url: str | None = None
     supabase_jwt_audience: str = "authenticated"
+    supabase_service_role_key: str | None = None
     razorpay_key_id: str | None = None
     razorpay_key_secret: str | None = None
     razorpay_webhook_secret: str | None = None

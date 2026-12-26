@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import require_roles
+from app.core.security import UserContext, require_roles
 from app.db.models import Order
 from app.db.session import get_db
 from app.schemas import RazorpayOrderRequest
@@ -63,7 +63,7 @@ async def payment_webhook(
 @router.post("/orders")
 async def create_payment_order(
     payload: RazorpayOrderRequest,
-    user: dict[str, str] = Depends(require_roles("customer")),
+    user: UserContext = Depends(require_roles("customer")),
     db: AsyncSession = Depends(get_db),
 ):
     order = await db.scalar(

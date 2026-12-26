@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_roles
+from app.core.security import UserContext, require_roles
 from app.db.models import DispatchOffer, Rider
 from app.db.session import get_db
 from app.schemas import LocationUpdate
@@ -14,7 +14,7 @@ from app.services.location_service import store_location
 router = APIRouter(prefix="/api/riders", tags=["riders"])
 
 
-def _check_rider(user: dict[str, str], rider_id: str) -> None:
+def _check_rider(user: UserContext, rider_id: str) -> None:
     if user["role"] != "admin" and user["id"] != rider_id:
         raise HTTPException(status_code=403, detail="Rider identity mismatch")
 
@@ -24,7 +24,7 @@ async def update_location(
     rider_id: str,
     payload: LocationUpdate,
     request: Request,
-    user: dict[str, str] = Depends(require_roles("rider", "admin")),
+    user: UserContext = Depends(require_roles("rider", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
     _check_rider(user, rider_id)
@@ -43,7 +43,7 @@ async def update_location(
 @router.get("/{rider_id}/offers")
 async def list_offers(
     rider_id: str,
-    user: dict[str, str] = Depends(require_roles("rider", "admin")),
+    user: UserContext = Depends(require_roles("rider", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
     _check_rider(user, rider_id)
@@ -68,7 +68,7 @@ async def accept_rider_offer(
     rider_id: str,
     offer_id: str,
     request: Request,
-    user: dict[str, str] = Depends(require_roles("rider", "admin")),
+    user: UserContext = Depends(require_roles("rider", "admin")),
 ):
     _check_rider(user, rider_id)
     return await accept_offer(

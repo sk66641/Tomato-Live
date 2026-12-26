@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import require_roles
+from app.core.security import UserContext, require_roles
 from app.db.models import Order
 from app.db.session import get_db
 from app.schemas import SupportAsk
@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api/support", tags=["support"])
 async def ask_support(
     payload: SupportAsk,
     request: Request,
-    user: dict[str, str] = Depends(require_roles("customer", "admin")),
+    user: UserContext = Depends(require_roles("customer", "admin")),
     db: AsyncSession = Depends(get_db),
 ):
     order = await db.get(Order, payload.order_id)

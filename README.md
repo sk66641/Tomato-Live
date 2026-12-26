@@ -78,19 +78,30 @@ The API container defaults to `APP_ENV=production`; local Compose explicitly
 uses development settings.
 
 Set `SUPABASE_URL` to the project URL. The API validates Supabase access tokens
-against the project's JWKS and requires the `authenticated` audience. Users
-without an `app_metadata.tomato_role` are treated as customers; explicitly
-assign `restaurant`, `rider`, or `admin` using a trusted server-side Supabase
-Admin API process or auth hook. Never let users set elevated roles in
-`user_metadata` or from the browser. A role change takes effect after the user
-refreshes their token or signs in again.
+against the project's JWKS and requires the `authenticated` audience. Every
+authenticated user has Customer access. Approved operational roles are stored
+in the signed `app_metadata.tomato_roles` claim; the legacy
+`app_metadata.tomato_role` claim remains supported. Users cannot grant
+themselves Restaurant, Delivery Partner, or Admin access through the frontend
+or `user_metadata`.
+
+Users apply for Restaurant or Delivery Partner access from the workspace
+selection screen. Administrators review applications in Administrator tools.
+Approval creates/associates the existing profile using the applicant's Supabase
+user ID and grants the role through the Supabase Admin API. Set
+`SUPABASE_SERVICE_ROLE_KEY` on the backend only; it is required to approve
+applications and must never be exposed to frontend build variables. Apply the
+`0003_workspace_applications` database migration before deploying this flow.
+Workspace switching keeps the same Supabase session. The frontend remembers
+the current choice for the browser session and sends it as `X-Tomato-Workspace`;
+the API accepts it only when the verified token contains that server-granted
+role.
 
 If `GET /api/me` returns `401`, check that the backend `SUPABASE_URL` and
 frontend `VITE_SUPABASE_URL` point to the same Supabase project, then sign out
-and sign in again to get a fresh access token. A `403` indicates the token has
-an unsupported explicit `tomato_role`; correct it through a trusted
-server-side process. `user_metadata` and the Supabase user's `provider`
-metadata do not assign an application role.
+and sign in again to get a fresh access token. A `403` when choosing an
+operational workspace means it has not been approved for that user. Roles in
+`user_metadata` and provider metadata never grant workspace access.
 
 ### Google sign-in
 
@@ -103,10 +114,9 @@ URIs; it has the form
 
 In **Authentication → URL Configuration**, add each frontend origin to the
 redirect URL allow list, including the production frontend origin and any local
-development origin. The frontend redirects back to its current origin after
-Google authentication. Google OAuth users without an explicitly assigned role receive
-the default customer role; restaurant, rider, and admin roles still require
-trusted server-side assignment.
+development origin. The frontend redirects back to its current origin after Google authentication.
+Google OAuth users receive Customer access immediately; operational roles
+require an approved application.
 
 Razorpay orders are created by the backend from database menu prices in INR.
 The current amount is the menu subtotal; delivery fees, taxes, and discounts
@@ -119,9 +129,10 @@ The backend verifies the raw request body signature and deduplicates using
 
 After an admin user has the `admin` role claim, use the admin UI to add
 restaurants, menu items, and rider profiles. Restaurant and rider IDs must be
-the corresponding Supabase user UUIDs. Customers can then browse available
-menu items, place orders, and pay through Razorpay Checkout. New signups must
-be assigned a server-managed application role before they can use the API.
+the corresponding Supabase user UUIDs. Every authenticated user can use the
+Customer workspace; Restaurant and Delivery Partner workspaces require an
+approved application. Customers can browse available menu items, place orders,
+and pay through Razorpay Checkout.
 
 For production builds, set `VITE_API_BASE_URL`,
 `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` at build time. The frontend
@@ -154,6 +165,7 @@ flow.
 | `APP_ENV` | `development`, `staging`, or `production`; non-development modes validate deployment settings |
 | `SUPABASE_URL` | Supabase project URL used for JWKS token verification |
 | `SUPABASE_JWT_AUDIENCE` | Expected JWT audience (default `authenticated`) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only key for approved workspace role updates |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | Backend credentials for creating INR payment orders |
 | `RAZORPAY_WEBHOOK_SECRET` | Razorpay webhook HMAC secret |
 | `JWT_SECRET` / `JWT_ALGORITHM` | Local development evaluation-token signing only |
@@ -190,12 +202,19 @@ Active order ETA updates are published to the order tracking channel.
 
 ## API outline
 
-- `GET /api/me` returns the verified Supabase user ID and server-managed role.
+- `GET /api/me` returns the verified Supabase user ID, selected role, and
+  server-granted roles.
+- `GET /api/workspace-applications/mine` and the restaurant/rider `POST`
+  application endpoints support onboarding.
+- `/api/admin/workspace-applications` lets admins review and approve/reject
+  workspace applications.
 - `POST /api/orders` requires an `Idempotency-Key` and customer JWT. In
   staging/production, send menu item IDs and quantities; the server calculates
   the INR subtotal from its catalog.
 - `GET /api/orders` returns orders visible to the authenticated role.
-- `GET /api/restaurants` and `/api/restaurants/{id}/menu` list restaurants and available items.
+- `GET /restaurants` and `/restaurants/{id}/menu` list restaurants and available items.
+- Restaurant owners can update only their own profile and menu; owner identity
+  is bound to the approved Supabase user ID.
 - `POST /api/admin/restaurants`, `/api/admin/restaurants/{id}/menu`, and
   `PATCH /api/admin/menu/{id}` manage restaurants and server-priced menus.
 - `POST /api/admin/riders` provisions a rider profile for a Supabase user ID.
