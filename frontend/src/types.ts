@@ -36,6 +36,7 @@ export interface Actor {
   id: string;
   token: string;
   role: Role;
+  authWorkspace?: Role;
   capacity?: number;
 }
 

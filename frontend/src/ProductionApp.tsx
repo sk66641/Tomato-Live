@@ -17,6 +17,7 @@ import {
   describeError,
 } from "./client";
 import { supabase } from "./supabase";
+import { SandboxConsole } from "./SandboxConsole";
 import type {
   EvaluationParticipant,
   OrderOut,
@@ -1001,6 +1002,27 @@ export default function ProductionApp() {
           </button>
         </section>
       </main>
+    );
+  }
+
+  if (user.evaluation_access) {
+    if (!user.evaluation_workspace_ids) {
+      return (
+        <main className="production-shell">
+          <p className="production-error">
+            The backend did not return the workspace profiles required to load live operations.
+          </p>
+        </main>
+      );
+    }
+    return (
+      <SandboxConsole
+        evaluationSession={{
+          accessToken: token,
+          workspaceIds: user.evaluation_workspace_ids,
+        }}
+        onSignOut={() => void signOut()}
+      />
     );
   }
 

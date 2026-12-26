@@ -54,9 +54,11 @@ existing tables or data.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
 The API root and `/health` endpoint return service status and can be used for
-Render health checks. Vite development runs the original map-based simulator;
-production builds use the authenticated Customer, Restaurant, Delivery Partner,
-and Admin application. Configure `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and
+Render health checks. Vite development runs the original map-based simulator.
+After sign-in, open-evaluation users go directly to its map dashboard with the
+Control Tower, Order & Tracking, Kitchen Display, and Rider Console; normal
+production users use the authenticated role-based application. Configure
+`VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and
 `VITE_SUPABASE_ANON_KEY`, then run it with
 `docker compose --profile frontend up --build` or
 `cd frontend && npm install && npm run dev`. To initialize actors in the local
@@ -160,9 +162,11 @@ same configured URLs.
 
 On the evaluation deployment:
 
-1. Keep Supabase authentication configured as usual. Every verified signed-in
-   user can select Customer, Restaurant, Delivery Partner, or Administrator;
-   this does not change Supabase metadata or grant roles on the production API.
+1. Keep Supabase authentication configured as usual. After one sign-in, every
+   verified user opens the map dashboard directly, without a second workspace
+   picker. The Customer, Restaurant, and Delivery Partner flows are available
+   across its tabs. This does not change Supabase metadata or grant roles on
+   the production API.
 2. Set `OPEN_EVALUATION=true`. Keep the existing database and Redis URLs if
 they already point to evaluation services. Keep `SUPABASE_SERVICE_ROLE_KEY`
 unset. For Render, set `APP_ENV=staging`, retain the existing evaluation

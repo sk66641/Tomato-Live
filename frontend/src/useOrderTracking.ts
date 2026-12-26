@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
-import { API_BASE_URL, type NetworkLogger } from "./client";
-import type { Location, Workspace } from "./types";
+import {
+  API_BASE_URL,
+  apiRequest,
+  authHeaders,
+  type NetworkLogger,
+} from "./client";
+import type { Location, OrderOut, Workspace } from "./types";
 
 export interface TrackingState {
   status?: string;
@@ -28,6 +33,43 @@ export function useOrderTracking(
       setConnection("idle");
       setSnapshot({});
       return;
+    }
+
+    if (workspace) {
+      let active = true;
+      setConnection("connecting");
+      const refresh = async () => {
+        try {
+          const order = await apiRequest<OrderOut>(
+            `/api/orders/${encodeURIComponent(orderId)}`,
+            { headers: authHeaders(token, workspace) },
+            log,
+          );
+          if (!active) return;
+          const update: TrackingEnvelope = {
+            status: order.status,
+            eta_seconds: order.eta_seconds,
+            ...(order.rider_id ? { rider_id: order.rider_id } : {}),
+            rider_location: order.rider_location
+              ? {
+                  lat: Number(order.rider_location.lat),
+                  lng: Number(order.rider_location.lng),
+                }
+              : null,
+          };
+          setSnapshot((previous) => ({ ...previous, ...update }));
+          onUpdate(update);
+          setConnection("live");
+        } catch {
+          if (active) setConnection("reconnecting");
+        }
+      };
+      void refresh();
+      const timer = window.setInterval(() => void refresh(), 5000);
+      return () => {
+        active = false;
+        window.clearInterval(timer);
+      };
     }
 
     const url = new URL(
