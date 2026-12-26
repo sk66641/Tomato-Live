@@ -863,10 +863,6 @@ export default function ProductionApp() {
     );
   }
 
-  if (applicationsQuery.isLoading) {
-    return <main className="production-shell"><p>Loading workspace access…</p></main>;
-  }
-
   if (!selectedWorkspace) {
     const workspaceCards: Array<{
       workspace: Exclude<Workspace, "admin">;
@@ -905,15 +901,28 @@ export default function ProductionApp() {
                 (item) => item.workspace === workspace,
               );
               const approved = user.roles.includes(workspace);
-              const action = approved
-                ? "Open workspace"
-                : application?.status === "pending"
-                  ? "Application pending"
-                  : application?.status === "approved"
-                    ? "Approval complete"
-                    : application?.status === "rejected"
-                      ? "Review and resubmit"
-                      : "Apply for access";
+              let action = "Apply for access";
+              if (approved) {
+                action = "Open workspace";
+              } else if (
+                workspace !== "customer" &&
+                applicationsQuery.isLoading &&
+                !applicationsQuery.data
+              ) {
+                action = "Checking application status…";
+              } else if (
+                workspace !== "customer" &&
+                applicationsQuery.isError &&
+                !applicationsQuery.data
+              ) {
+                action = "Application status unavailable";
+              } else if (application?.status === "pending") {
+                action = "Application pending";
+              } else if (application?.status === "approved") {
+                action = "Approval complete";
+              } else if (application?.status === "rejected") {
+                action = "Review and resubmit";
+              }
               return (
                 <button
                   className={`workspace-choice${approved || workspace === "customer" ? " workspace-choice--available" : ""}`}
@@ -931,6 +940,18 @@ export default function ProductionApp() {
               );
             })}
           </div>
+          {applicationsQuery.isError && !applicationsQuery.data && (
+            <p className="production-error" role="alert">
+              Could not load application status: {describeError(applicationsQuery.error)}{" "}
+              <button
+                className="production-link"
+                type="button"
+                onClick={() => void applicationsQuery.refetch()}
+              >
+                Retry
+              </button>
+            </p>
+          )}
           {user.roles.includes("admin") && (
             <button
               className="production-link"
@@ -947,9 +968,6 @@ export default function ProductionApp() {
   }
 
   if (!user.roles.includes(selectedWorkspace)) {
-    const application = applications.find(
-      (item) => item.workspace === selectedWorkspace,
-    );
     const backButton = (
       <button
         className="btn btn--secondary"
@@ -970,6 +988,42 @@ export default function ProductionApp() {
         </main>
       );
     }
+    if (applicationsQuery.isLoading && !applicationsQuery.data) {
+      return (
+        <main className="production-auth">
+          <section className="production-card production-auth-card">
+            <div className="eyebrow">WORKSPACE ACCESS</div>
+            <h1>Checking your application</h1>
+            <p>We’re checking whether you have a pending or approved application.</p>
+            {backButton}
+          </section>
+        </main>
+      );
+    }
+    if (applicationsQuery.isError && !applicationsQuery.data) {
+      return (
+        <main className="production-auth">
+          <section className="production-card production-auth-card">
+            <div className="eyebrow">WORKSPACE ACCESS</div>
+            <h1>Could not check application status</h1>
+            <p className="production-error" role="alert">
+              {describeError(applicationsQuery.error)}
+            </p>
+            <button
+              className="btn btn--primary"
+              type="button"
+              onClick={() => void applicationsQuery.refetch()}
+            >
+              Retry
+            </button>
+            {backButton}
+          </section>
+        </main>
+      );
+    }
+    const application = applications.find(
+      (item) => item.workspace === selectedWorkspace,
+    );
     return (
       <main className="production-auth">
         <section className="production-card production-auth-card">
