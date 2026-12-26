@@ -641,6 +641,18 @@ button { color: inherit; }
 .production-order-list { display: grid; }
 .production-order > div:first-child span { color: var(--text-secondary); }
 .production-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.production-row { flex-wrap: wrap; }
+.production-row input {
+  flex: 1 1 120px;
+  min-width: 90px;
+  max-width: 220px;
+  min-height: 36px;
+  padding: 7px 9px;
+  color: var(--text-primary);
+  border: 1px solid var(--hairline-hover);
+  border-radius: 7px;
+  background: var(--elevated);
+}
 .production-notice, .production-error {
   padding: 12px;
   border-radius: 8px;
@@ -648,6 +660,42 @@ button { color: inherit; }
   color: var(--text-primary);
 }
 .production-error { color: var(--red); }
+.demo-mode-banner {
+  padding: 12px 16px;
+  border: 1px solid rgba(229, 72, 77, .35);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: linear-gradient(100deg, rgba(229, 72, 77, .15), rgba(229, 72, 77, .05));
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .035em;
+}
+.demo-info {
+  margin: 0;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: var(--elevated);
+}
+.demo-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+.demo-metrics > div {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--elevated);
+}
+.demo-metrics small { color: var(--text-muted); }
+.demo-metrics strong { font-size: 19px; }
+.demo-order-label {
+  color: #e8797d;
+  font-size: 10px;
+  font-weight: 700;
+}
 .production-auth {
   min-height: 100%;
   overflow: auto;
@@ -695,7 +743,7 @@ button { color: inherit; }
 }
 .workspace-card-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 16px;
   margin-top: 30px;
 }
@@ -745,6 +793,8 @@ button { color: inherit; }
   .production-card { padding: 14px; }
   .production-grid { grid-template-columns: 1fr; }
   .production-order { align-items: flex-start; flex-direction: column; }
+  .production-row { align-items: stretch; }
+  .production-row input { max-width: none; }
   .production-auth-card { padding: 20px; }
   .workspace-picker-shell { place-items: start center; padding: 24px 16px; }
   .workspace-card-grid { grid-template-columns: 1fr; gap: 11px; margin-top: 22px; }

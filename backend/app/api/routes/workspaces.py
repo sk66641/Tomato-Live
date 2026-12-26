@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import UserContext, current_user, require_roles
 from app.db.models import Restaurant, Rider, WorkspaceApplication
 from app.db.session import get_db
@@ -76,6 +77,8 @@ async def list_my_applications(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        return []
     applications = await db.scalars(
         select(WorkspaceApplication)
         .where(WorkspaceApplication.user_id == user["id"])
@@ -94,6 +97,10 @@ async def apply_for_restaurant(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        raise HTTPException(
+            status_code=404, detail="Workspace applications are disabled in demo mode"
+        )
     if "restaurant" in user["roles"]:
         raise HTTPException(
             status_code=409, detail="Restaurant access is already approved"
@@ -116,6 +123,10 @@ async def apply_for_rider(
     user: UserContext = Depends(current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        raise HTTPException(
+            status_code=404, detail="Workspace applications are disabled in demo mode"
+        )
     if "rider" in user["roles"]:
         raise HTTPException(
             status_code=409, detail="Delivery partner access is already approved"
@@ -136,6 +147,8 @@ async def list_applications(
     _user: UserContext = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        return []
     query = select(WorkspaceApplication)
     if status is not None:
         query = query.where(WorkspaceApplication.status == status)
@@ -155,6 +168,10 @@ async def review_application(
     user: UserContext = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
+    if settings.demo_mode:
+        raise HTTPException(
+            status_code=404, detail="Workspace approvals are disabled in demo mode"
+        )
     application = await db.scalar(
         select(WorkspaceApplication)
         .where(WorkspaceApplication.id == application_id)

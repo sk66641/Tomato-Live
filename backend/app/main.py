@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 from app.api.routes import (
     auth,
     catalog,
+    demo,
     eval,
     orders,
     payments,
@@ -27,23 +28,55 @@ from app.core.rate_limit import RateLimitMiddleware
 from app.db.models import Base
 from app.db.session import SessionLocal, engine
 from app.services.dispatch_worker import worker_loop
+from app.services.location_service import store_location
+
+
+async def maintain_demo_rider_presence(redis) -> None:
+    from app.core.demo import DEMO_LOCATION, DEMO_RIDER_ID
+
+    while True:
+        async with SessionLocal() as db:
+            await store_location(
+                redis,
+                db,
+                DEMO_RIDER_ID,
+                DEMO_LOCATION[0],
+                DEMO_LOCATION[1],
+            )
+        await asyncio.sleep(30)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     redis = Redis.from_url(
-        settings.redis_url, decode_responses=True, socket_timeout=10
+        settings.active_redis_url, decode_responses=True, socket_timeout=10
     )
     app.state.redis = redis
     app.state.session_factory = SessionLocal
     worker_task = None
-    if settings.run_embedded_worker:
+    demo_presence_task = None
+    if settings.demo_mode:
+        from app.core.demo import DEMO_LOCATION, DEMO_RIDER_ID
+
+        async with SessionLocal() as db:
+            await store_location(
+                redis, db, DEMO_RIDER_ID, DEMO_LOCATION[0], DEMO_LOCATION[1]
+            )
+        worker_task = asyncio.create_task(worker_loop(SessionLocal, redis))
+        demo_presence_task = asyncio.create_task(maintain_demo_rider_presence(redis))
+    elif settings.run_embedded_worker:
         worker_task = asyncio.create_task(worker_loop(SessionLocal, redis))
     yield
     if worker_task:
         worker_task.cancel()
         try:
             await worker_task
+        except asyncio.CancelledError:
+            pass
+    if demo_presence_task:
+        demo_presence_task.cancel()
+        try:
+            await demo_presence_task
         except asyncio.CancelledError:
             pass
     await redis.aclose()
@@ -84,6 +117,7 @@ app.add_exception_handler(StarletteHTTPException, http_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 for route in (
     auth.router,
+    demo.router,
     catalog.router,
     catalog.admin_router,
     workspaces.router,

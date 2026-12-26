@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bike,
+  ShieldCheck,
   ShoppingBag,
   Store,
 } from "lucide-react";
@@ -16,12 +17,20 @@ import {
   describeError,
 } from "./client";
 import { supabase } from "./supabase";
-import type { OrderOut, Workspace, WorkspaceApplication } from "./types";
+import type {
+  DemoUser,
+  OrderOut,
+  RiderProfile,
+  Workspace,
+  WorkspaceApplication,
+} from "./types";
 
 interface CurrentUser {
   id: string;
   role: "customer" | "restaurant" | "rider" | "admin";
   roles: Workspace[];
+  demo_mode?: boolean;
+  demo_workspace_ids?: Record<Workspace, string>;
 }
 
 interface Restaurant {
@@ -29,6 +38,7 @@ interface Restaurant {
   name: string;
   lat: number;
   lng: number;
+  is_active: boolean;
 }
 
 interface MenuItem {
@@ -82,6 +92,7 @@ interface RazorpayOrder {
   order_id: string;
   amount: number;
   currency: "INR";
+  demo_mode?: boolean;
 }
 
 interface RazorpayCheckoutResult {
@@ -169,6 +180,9 @@ export default function ProductionApp() {
     description: "",
     price: "",
   });
+  const [menuDrafts, setMenuDrafts] = useState<
+    Record<string, { name: string; description: string; price: string }>
+  >({});
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [newRider, setNewRider] = useState({ id: "", capacity: "1" });
   const refreshedApplications = useRef(new Set<string>());
@@ -232,9 +246,13 @@ export default function ProductionApp() {
     retry: false,
   });
   const user = userQuery.data;
+  const activeUserId =
+    user?.demo_mode && selectedWorkspace
+      ? user.demo_workspace_ids?.[selectedWorkspace] ?? user.id
+      : user?.id;
   const applicationsQuery = useQuery({
     queryKey: ["workspace-applications", token],
-    enabled: Boolean(user),
+    enabled: Boolean(user && !user.demo_mode),
     refetchInterval: 10000,
     queryFn: () =>
       apiRequest<WorkspaceApplication[]>("/api/workspace-applications/mine", {
@@ -244,19 +262,22 @@ export default function ProductionApp() {
   const applications = applicationsQuery.data ?? [];
   const adminApplicationsQuery = useQuery({
     queryKey: ["admin-workspace-applications", token],
-    enabled: Boolean(user && selectedWorkspace === "admin"),
+    enabled: Boolean(user && !user.demo_mode && selectedWorkspace === "admin"),
     queryFn: () =>
       apiRequest<WorkspaceApplication[]>("/api/admin/workspace-applications", {
         headers: authHeaders(token, "admin"),
       }),
   });
   const restaurantsQuery = useQuery({
-    queryKey: ["restaurants"],
+    queryKey: ["restaurants", selectedWorkspace],
     enabled: Boolean(user),
-    queryFn: () => apiRequest<Restaurant[]>("/restaurants"),
+    queryFn: () =>
+      apiRequest<Restaurant[]>("/restaurants", {
+        headers: authHeaders(token, selectedWorkspace ?? undefined),
+      }),
   });
   const restaurants = restaurantsQuery.data ?? [];
-  const ownedRestaurant = restaurants.find((item) => item.id === user?.id);
+  const ownedRestaurant = restaurants.find((item) => item.id === activeUserId);
   const selectedRestaurant = restaurants.find((item) => item.id === restaurantId);
   const menuQuery = useQuery({
     queryKey: ["menu", restaurantId, selectedWorkspace],
@@ -283,11 +304,11 @@ export default function ProductionApp() {
     refetchInterval: 5000,
   });
   const ownedMenuQuery = useQuery({
-    queryKey: ["owned-menu", token, user?.id],
-    enabled: Boolean(user && selectedWorkspace === "restaurant"),
+    queryKey: ["owned-menu", token, activeUserId],
+    enabled: Boolean(user && activeUserId && selectedWorkspace === "restaurant"),
     queryFn: () =>
       apiRequest<MenuItem[]>(
-        `/restaurants/${encodeURIComponent(user!.id)}/menu`,
+        `/restaurants/${encodeURIComponent(activeUserId!)}/menu`,
         { headers: authHeaders(token, "restaurant") },
       ),
   });
@@ -302,14 +323,30 @@ export default function ProductionApp() {
   );
 
   const riderOffersQuery = useQuery({
-    queryKey: ["rider-offers", token, user?.id],
-    enabled: selectedWorkspace === "rider" && Boolean(user),
+    queryKey: ["rider-offers", token, activeUserId],
+    enabled: selectedWorkspace === "rider" && Boolean(user && activeUserId),
     queryFn: () =>
       apiRequest<{ offers: Array<{ offer_id: string; order_id: string }> }>(
-        `/api/riders/${encodeURIComponent(user!.id)}/offers`,
+        `/api/riders/${encodeURIComponent(activeUserId!)}/offers`,
         { headers: authHeaders(token, "rider") },
       ),
     refetchInterval: 5000,
+  });
+  const demoUsersQuery = useQuery({
+    queryKey: ["demo-users", token],
+    enabled: Boolean(user?.demo_mode && selectedWorkspace === "admin"),
+    queryFn: () =>
+      apiRequest<DemoUser[]>("/api/admin/demo-users", {
+        headers: authHeaders(token, "admin"),
+      }),
+  });
+  const demoRidersQuery = useQuery({
+    queryKey: ["demo-riders", token],
+    enabled: Boolean(user?.demo_mode && selectedWorkspace === "admin"),
+    queryFn: () =>
+      apiRequest<RiderProfile[]>("/api/admin/riders", {
+        headers: authHeaders(token, "admin"),
+      }),
   });
 
   useEffect(() => {
@@ -475,10 +512,10 @@ export default function ProductionApp() {
 
   async function createOwnerMenuItem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user) return;
+    if (!user || !activeUserId) return;
     try {
       await apiRequest(
-        `/restaurants/${encodeURIComponent(user.id)}/menu`,
+        `/restaurants/${encodeURIComponent(activeUserId)}/menu`,
         {
           method: "POST",
           headers: authHeaders(token, "restaurant"),
@@ -490,7 +527,7 @@ export default function ProductionApp() {
         },
       );
       setNewMenuItem({ name: "", description: "", price: "" });
-      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, user.id] });
+      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, activeUserId] });
       setNotice("Menu item added.");
     } catch (error) {
       setNotice(describeError(error));
@@ -498,17 +535,36 @@ export default function ProductionApp() {
   }
 
   async function updateOwnerMenuItem(item: MenuItem, changes: Partial<MenuItem>) {
-    if (!user) return;
+    if (!user || !activeUserId) return;
     try {
       await apiRequest(
-        `/restaurants/${encodeURIComponent(user.id)}/menu/${encodeURIComponent(item.id)}`,
+        `/restaurants/${encodeURIComponent(activeUserId)}/menu/${encodeURIComponent(item.id)}`,
         {
           method: "PATCH",
           headers: authHeaders(token, "restaurant"),
           body: JSON.stringify(changes),
         },
       );
-      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, user.id] });
+      await queryClient.invalidateQueries({ queryKey: ["owned-menu", token, activeUserId] });
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function deleteOwnerMenuItem(item: MenuItem) {
+    if (!activeUserId) return;
+    try {
+      await apiRequest(
+        `/restaurants/${encodeURIComponent(activeUserId)}/menu/${encodeURIComponent(item.id)}`,
+        {
+          method: "DELETE",
+          headers: authHeaders(token, "restaurant"),
+        },
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["owned-menu", token, activeUserId],
+      });
+      setNotice("Menu item deleted. Existing order history is preserved.");
     } catch (error) {
       setNotice(describeError(error));
     }
@@ -518,10 +574,10 @@ export default function ProductionApp() {
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
-    if (!user) return;
+    if (!user || !activeUserId) return;
     try {
       await apiRequest(
-        `/restaurants/${encodeURIComponent(user.id)}`,
+        `/restaurants/${encodeURIComponent(activeUserId)}`,
         {
           method: "PATCH",
           headers: authHeaders(token, "restaurant"),
@@ -608,6 +664,19 @@ export default function ProductionApp() {
         body: JSON.stringify({ order_id: order.id }),
       },
     );
+    if (user?.demo_mode) {
+      await apiRequest<{ paid: boolean; demo_mode: boolean }>(
+        "/api/payments/demo/complete",
+        {
+          method: "POST",
+          headers: authHeaders(currentSession.access_token, "customer"),
+          body: JSON.stringify({ order_id: order.id }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
+      setNotice("Demo payment complete — no real payment was taken.");
+      return;
+    }
     await loadRazorpay();
     const Checkout = window.Razorpay;
     if (!Checkout) throw new Error("Razorpay Checkout is unavailable");
@@ -647,10 +716,10 @@ export default function ProductionApp() {
   }
 
   async function acceptOffer(offerId: string) {
-    if (!user) return;
+    if (!user || !activeUserId) return;
     try {
       await apiRequest(
-        `/api/riders/${encodeURIComponent(user.id)}/offers/${encodeURIComponent(offerId)}/accept`,
+        `/api/riders/${encodeURIComponent(activeUserId)}/offers/${encodeURIComponent(offerId)}/accept`,
         { method: "POST", headers: authHeaders(token, "rider") },
       );
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -661,7 +730,7 @@ export default function ProductionApp() {
   }
 
   async function updateLocation() {
-    if (!user || !navigator.geolocation) {
+    if (!user || !activeUserId || !navigator.geolocation) {
       setNotice("Location access is not available in this browser.");
       return;
     }
@@ -669,7 +738,7 @@ export default function ProductionApp() {
       async ({ coords }) => {
         try {
           await apiRequest(
-            `/api/riders/${encodeURIComponent(user.id)}/location`,
+            `/api/riders/${encodeURIComponent(activeUserId)}/location`,
             {
               method: "POST",
               headers: authHeaders(token, "rider"),
@@ -750,6 +819,78 @@ export default function ProductionApp() {
         return next;
       });
       setNotice("Menu item updated.");
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function deleteAdminMenuItem(item: MenuItem) {
+    try {
+      await apiRequest(`/api/admin/menu/${encodeURIComponent(item.id)}`, {
+        method: "DELETE",
+        headers: authHeaders(token, "admin"),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["menu", restaurantId] });
+      setNotice("Menu item deleted. Existing order history is preserved.");
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function setDemoUserActive(demoUser: DemoUser) {
+    try {
+      await apiRequest<DemoUser>(
+        `/api/admin/demo-users/${encodeURIComponent(demoUser.id)}`,
+        {
+          method: "PATCH",
+          headers: authHeaders(token, "admin"),
+          body: JSON.stringify({ is_active: !demoUser.is_active }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["demo-users", token] });
+      setNotice(
+        demoUser.is_active
+          ? "Demo account disabled."
+          : "Demo account re-enabled.",
+      );
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function setRestaurantActive(restaurant: Restaurant) {
+    try {
+      await apiRequest(
+        `/api/admin/restaurants/${encodeURIComponent(restaurant.id)}`,
+        {
+          method: "PATCH",
+          headers: authHeaders(token, "admin"),
+          body: JSON.stringify({ is_active: !restaurant.is_active }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["restaurants"] });
+      setNotice(
+        restaurant.is_active
+          ? "Demo restaurant deactivated."
+          : "Demo restaurant activated.",
+      );
+    } catch (error) {
+      setNotice(describeError(error));
+    }
+  }
+
+  async function setDemoRiderActive(rider: RiderProfile) {
+    try {
+      await apiRequest(
+        `/api/admin/riders/${encodeURIComponent(rider.id)}`,
+        {
+          method: "PATCH",
+          headers: authHeaders(token, "admin"),
+          body: JSON.stringify({ is_active: !rider.is_active }),
+        },
+      );
+      await queryClient.invalidateQueries({ queryKey: ["demo-riders", token] });
+      setNotice(rider.is_active ? "Demo delivery partner disabled." : "Demo delivery partner enabled.");
     } catch (error) {
       setNotice(describeError(error));
     }
@@ -865,7 +1006,7 @@ export default function ProductionApp() {
 
   if (!selectedWorkspace) {
     const workspaceCards: Array<{
-      workspace: Exclude<Workspace, "admin">;
+      workspace: Workspace;
       title: string;
       description: string;
       icon: typeof ShoppingBag;
@@ -888,6 +1029,14 @@ export default function ProductionApp() {
         description: "View available deliveries, accept orders and update delivery status.",
         icon: Bike,
       },
+      ...(user.demo_mode || user.roles.includes("admin")
+        ? [{
+            workspace: "admin" as const,
+            title: "Administrator",
+            description: "Review users, restaurants, orders and delivery operations.",
+            icon: ShieldCheck,
+          }]
+        : []),
     ];
     return (
       <main className="workspace-picker-shell">
@@ -897,9 +1046,9 @@ export default function ProductionApp() {
           <p>Choose a workspace to continue. You can switch at any time without signing out.</p>
           <div className="workspace-card-grid">
             {workspaceCards.map(({ workspace, title, description, icon: Icon }) => {
-              const application = applications.find(
-                (item) => item.workspace === workspace,
-              );
+              const application = workspace === "admin"
+                ? undefined
+                : applications.find((item) => item.workspace === workspace);
               const approved = user.roles.includes(workspace);
               let action = "Apply for access";
               if (approved) {
@@ -951,15 +1100,6 @@ export default function ProductionApp() {
                 Retry
               </button>
             </p>
-          )}
-          {user.roles.includes("admin") && (
-            <button
-              className="production-link"
-              type="button"
-              onClick={() => chooseWorkspace("admin")}
-            >
-              Open administrator tools
-            </button>
           )}
           {notice && <p className="production-notice" role="status">{notice}</p>}
         </section>
@@ -1141,9 +1281,21 @@ export default function ProductionApp() {
   if (selectedWorkspace === "admin" && adminApplicationsQuery.isLoading) {
     return <main className="production-shell"><p>Loading administrator tools…</p></main>;
   }
+  if (selectedWorkspace === "admin" && user.demo_mode && demoUsersQuery.isLoading) {
+    return <main className="production-shell"><p>Loading demo administration…</p></main>;
+  }
 
   const orders = ordersQuery.data ?? [];
   const customerOrders = selectedWorkspace === "customer";
+  const activeRiderOrders = orders.filter(
+    (order) => !["DELIVERED", "CANCELLED"].includes(order.status),
+  );
+  const completedRiderOrders = orders.filter((order) =>
+    ["DELIVERED", "CANCELLED"].includes(order.status),
+  );
+  const paidOrderTotal = orders
+    .filter((order) => order.payment_status === "PAID")
+    .reduce((total, order) => total + order.total, 0);
   const workspaceTitle = {
     customer: "Customer",
     restaurant: "Restaurant",
@@ -1157,7 +1309,7 @@ export default function ProductionApp() {
         <div>
           <div className="eyebrow">TOMATO LIVE</div>
           <h1>{workspaceTitle} workspace</h1>
-          <p>{session.user.email} · {user.id}</p>
+          <p>{session.user.email} · {activeUserId}</p>
         </div>
         <div className="production-actions">
           <button
@@ -1173,10 +1325,20 @@ export default function ProductionApp() {
       </header>
 
       {notice && <p className="production-notice" role="status">{notice}</p>}
+      {user.demo_mode && (
+        <p className="demo-mode-banner" role="status">
+          DEMO MODE · Isolated demo data · Payments are simulated · No real deliveries
+        </p>
+      )}
 
       {customerOrders && (
         <section className="production-card">
           <h2>Place an order</h2>
+          {user.demo_mode && (
+            <p className="demo-info">
+              Seeded demo restaurants and menus. Checkout is simulated and never charges money.
+            </p>
+          )}
           <form className="production-form" onSubmit={placeOrder}>
             <label>
               Restaurant
@@ -1234,6 +1396,14 @@ export default function ProductionApp() {
 
       {selectedWorkspace === "restaurant" && (
         <>
+          <section className="production-card">
+            <h2>Restaurant dashboard</h2>
+            <div className="demo-metrics">
+              <div><small>Incoming</small><strong>{orders.filter((order) => order.status === "PLACED").length}</strong></div>
+              <div><small>In preparation</small><strong>{orders.filter((order) => ["ACCEPTED", "READY"].includes(order.status)).length}</strong></div>
+              <div><small>Paid order total</small><strong>{currency(paidOrderTotal)}</strong></div>
+            </div>
+          </section>
           <section className="production-card">
             <h2>Restaurant profile</h2>
             <form className="production-form" onSubmit={updateOwnerRestaurantProfile}>
@@ -1294,7 +1464,63 @@ export default function ProductionApp() {
             {ownedMenuQuery.isLoading && <p>Loading your menu…</p>}
             {(ownedMenuQuery.data ?? []).map((item) => (
               <div className="production-row" key={item.id}>
-                <span>{item.name} · {currency(item.price)}</span>
+                <input
+                  aria-label={`Name for ${item.name}`}
+                  value={menuDrafts[item.id]?.name ?? item.name}
+                  onChange={(event) =>
+                    setMenuDrafts((drafts) => ({
+                      ...drafts,
+                      [item.id]: {
+                        name: event.target.value,
+                        description: drafts[item.id]?.description ?? item.description ?? "",
+                        price: drafts[item.id]?.price ?? String(item.price),
+                      },
+                    }))
+                  }
+                />
+                <input
+                  aria-label={`Price for ${item.name}`}
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={menuDrafts[item.id]?.price ?? String(item.price)}
+                  onChange={(event) =>
+                    setMenuDrafts((drafts) => ({
+                      ...drafts,
+                      [item.id]: {
+                        name: drafts[item.id]?.name ?? item.name,
+                        description: drafts[item.id]?.description ?? item.description ?? "",
+                        price: event.target.value,
+                      },
+                    }))
+                  }
+                />
+                <input
+                  aria-label={`Description for ${item.name}`}
+                  value={menuDrafts[item.id]?.description ?? item.description ?? ""}
+                  onChange={(event) =>
+                    setMenuDrafts((drafts) => ({
+                      ...drafts,
+                      [item.id]: {
+                        name: drafts[item.id]?.name ?? item.name,
+                        description: event.target.value,
+                        price: drafts[item.id]?.price ?? String(item.price),
+                      },
+                    }))
+                  }
+                />
+                <button
+                  className="btn btn--secondary"
+                  onClick={() =>
+                    void updateOwnerMenuItem(item, {
+                      name: menuDrafts[item.id]?.name ?? item.name,
+                      description: menuDrafts[item.id]?.description ?? item.description,
+                      price: Number(menuDrafts[item.id]?.price ?? item.price),
+                    })
+                  }
+                >
+                  Save
+                </button>
                 <button
                   className="btn btn--secondary"
                   onClick={() =>
@@ -1304,6 +1530,12 @@ export default function ProductionApp() {
                   }
                 >
                   {item.is_available ? "Hide" : "Publish"}
+                </button>
+                <button
+                  className="btn btn--danger"
+                  onClick={() => void deleteOwnerMenuItem(item)}
+                >
+                  Delete
                 </button>
               </div>
             ))}
@@ -1359,7 +1591,7 @@ export default function ProductionApp() {
               onStatus={updateOrderStatus}
               actions={(order) =>
                 order.status === "PLACED" && order.payment_status === "PAID"
-                  ? [["ACCEPTED", "Accept"]]
+                  ? [["ACCEPTED", "Accept"], ["CANCELLED", "Reject"]]
                   : order.status === "ACCEPTED"
                     ? [["READY", "Mark ready"]]
                     : []
@@ -1371,6 +1603,14 @@ export default function ProductionApp() {
 
       {selectedWorkspace === "rider" && (
         <>
+          <section className="production-card">
+            <h2>Delivery dashboard</h2>
+            <div className="demo-metrics">
+              <div><small>Active deliveries</small><strong>{activeRiderOrders.length}</strong></div>
+              <div><small>Completed deliveries</small><strong>{completedRiderOrders.length}</strong></div>
+              <div><small>Available offers</small><strong>{riderOffersQuery.data?.offers.length ?? 0}</strong></div>
+            </div>
+          </section>
           <section className="production-card">
             <h2>Rider actions</h2>
             <button className="btn btn--secondary" onClick={() => updateLocation()}>
@@ -1387,7 +1627,7 @@ export default function ProductionApp() {
           <section className="production-card">
             <h2>Assigned orders</h2>
             <OrderList
-              orders={orders}
+              orders={activeRiderOrders}
               onStatus={updateOrderStatus}
               actions={(order) =>
                 order.status === "READY"
@@ -1398,59 +1638,131 @@ export default function ProductionApp() {
               }
             />
           </section>
+          <section className="production-card">
+            <h2>Delivery history</h2>
+            <OrderList
+              orders={completedRiderOrders}
+              onStatus={updateOrderStatus}
+              actions={() => []}
+            />
+          </section>
         </>
       )}
 
       {selectedWorkspace === "admin" && (
         <>
-          <section className="production-card">
-            <h2>Workspace applications</h2>
-            {(adminApplicationsQuery.data ?? []).length === 0 ? (
-              <p>No workspace applications yet.</p>
-            ) : (
-              (adminApplicationsQuery.data ?? []).map((application) => (
-                <div className="production-row" key={application.id}>
+          {user.demo_mode && (
+            <section className="production-card">
+              <h2>Demo administration overview</h2>
+              <div className="demo-metrics">
+                <div><small>Demo users</small><strong>{demoUsersQuery.data?.length ?? 0}</strong></div>
+                <div><small>Restaurants</small><strong>{restaurants.length}</strong></div>
+                <div><small>Orders</small><strong>{orders.length}</strong></div>
+                <div><small>Paid demo total</small><strong>{currency(paidOrderTotal)}</strong></div>
+              </div>
+            </section>
+          )}
+          {user.demo_mode && (
+            <section className="production-card">
+              <h2>Demo users</h2>
+              <p>Participants are anonymized and stored only in the isolated demo database.</p>
+              {demoUsersQuery.isError && (
+                <p className="production-error" role="alert">
+                  {describeError(demoUsersQuery.error)}
+                </p>
+              )}
+              {(demoUsersQuery.data ?? []).map((demoUser) => (
+                <div className="production-row" key={demoUser.id}>
                   <div>
-                    <strong>
-                      {application.workspace === "restaurant"
-                        ? application.restaurant_name
-                        : `${application.vehicle_type} delivery partner`}
-                    </strong>
+                    <strong>{demoUser.display_name}</strong>
                     <small>
-                      {application.workspace} · {application.status} · User{" "}
-                      {application.user_id}
+                      Joined {new Date(demoUser.created_at).toLocaleDateString()} ·{" "}
+                      {demoUser.is_active ? "Active" : "Disabled"}
                     </small>
-                    {application.review_notes && (
-                      <small>Review note: {application.review_notes}</small>
+                  </div>
+                  <button
+                    className={demoUser.is_active ? "btn btn--danger" : "btn btn--secondary"}
+                    onClick={() => void setDemoUserActive(demoUser)}
+                  >
+                    {demoUser.is_active ? "Disable demo access" : "Re-enable"}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          {!user.demo_mode && (
+            <section className="production-card">
+              <h2>Workspace applications</h2>
+              {(adminApplicationsQuery.data ?? []).length === 0 ? (
+                <p>No workspace applications yet.</p>
+              ) : (
+                (adminApplicationsQuery.data ?? []).map((application) => (
+                  <div className="production-row" key={application.id}>
+                    <div>
+                      <strong>
+                        {application.workspace === "restaurant"
+                          ? application.restaurant_name
+                          : `${application.vehicle_type} delivery partner`}
+                      </strong>
+                      <small>
+                        {application.workspace} · {application.status} · User{" "}
+                        {application.user_id}
+                      </small>
+                      {application.review_notes && (
+                        <small>Review note: {application.review_notes}</small>
+                      )}
+                    </div>
+                    {application.status === "pending" && (
+                      <div className="production-actions">
+                        <button
+                          className="btn btn--primary"
+                          onClick={() =>
+                            void reviewWorkspaceApplication(application, "approved")
+                          }
+                        >
+                          Approve
+                        </button>
+                        <button
+                          className="btn btn--secondary"
+                          onClick={() =>
+                            void reviewWorkspaceApplication(application, "rejected")
+                          }
+                        >
+                          Reject
+                        </button>
+                      </div>
                     )}
                   </div>
-                  {application.status === "pending" && (
-                    <div className="production-actions">
-                      <button
-                        className="btn btn--primary"
-                        onClick={() =>
-                          void reviewWorkspaceApplication(application, "approved")
-                        }
-                      >
-                        Approve
-                      </button>
-                      <button
-                        className="btn btn--secondary"
-                        onClick={() =>
-                          void reviewWorkspaceApplication(application, "rejected")
-                        }
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))
-            )}
-          </section>
+                ))
+              )}
+            </section>
+          )}
+          {user.demo_mode && (
+            <section className="production-card">
+              <h2>Demo orders and deliveries</h2>
+              <OrderList
+                orders={orders}
+                onStatus={updateOrderStatus}
+                actions={() => []}
+              />
+            </section>
+          )}
           <section className="production-card">
-            <h2>Add restaurant</h2>
-            <p>Restaurant ID must be the Supabase user UUID assigned the restaurant role.</p>
+            <h2>{user.demo_mode ? "Manage demo restaurants" : "Add restaurant"}</h2>
+            {!user.demo_mode && (
+              <p>Restaurant ID must be the Supabase user UUID assigned the restaurant role.</p>
+            )}
+            {user.demo_mode && restaurants.map((restaurant) => (
+              <div className="production-row" key={restaurant.id}>
+                <span>{restaurant.name} · {restaurant.is_active ? "Active" : "Inactive"}</span>
+                <button
+                  className="btn btn--secondary"
+                  onClick={() => void setRestaurantActive(restaurant)}
+                >
+                  {restaurant.is_active ? "Deactivate" : "Activate"}
+                </button>
+              </div>
+            ))}
             <form className="production-form" onSubmit={createRestaurant}>
               <label>Restaurant user ID<input required value={newRestaurant.id} onChange={(event) => setNewRestaurant((value) => ({ ...value, id: event.target.value }))} /></label>
               <label>Name<input required value={newRestaurant.name} onChange={(event) => setNewRestaurant((value) => ({ ...value, name: event.target.value }))} /></label>
@@ -1504,6 +1816,12 @@ export default function ProductionApp() {
                 >
                   {item.is_available ? "Hide" : "Publish"}
                 </button>
+                <button
+                  className="btn btn--danger"
+                  onClick={() => void deleteAdminMenuItem(item)}
+                >
+                  Delete
+                </button>
               </div>
             ))}
             {restaurantId && (
@@ -1516,8 +1834,25 @@ export default function ProductionApp() {
             )}
           </section>
           <section className="production-card">
-            <h2>Provision rider</h2>
-            <p>Rider ID must be the Supabase user UUID assigned the rider role.</p>
+            <h2>{user.demo_mode ? "Demo delivery partners" : "Provision rider"}</h2>
+            {!user.demo_mode && (
+              <p>Rider ID must be the Supabase user UUID assigned the rider role.</p>
+            )}
+            {user.demo_mode && (demoRidersQuery.data ?? []).map((rider) => (
+              <div className="production-row" key={rider.id}>
+                <span>
+                  {rider.id} · capacity {rider.capacity} · {rider.active_order_count} active ·{" "}
+                  {rider.is_active ? "Enabled" : "Disabled"}
+                </span>
+                <button
+                  className="btn btn--secondary"
+                  disabled={!rider.is_active && rider.active_order_count > 0}
+                  onClick={() => void setDemoRiderActive(rider)}
+                >
+                  {rider.is_active ? "Disable" : "Enable"}
+                </button>
+              </div>
+            ))}
             <form className="production-form" onSubmit={createRider}>
               <label>Rider user ID<input required value={newRider.id} onChange={(event) => setNewRider((value) => ({ ...value, id: event.target.value }))} /></label>
               <label>Order capacity<input required type="number" min="1" max="10" value={newRider.capacity} onChange={(event) => setNewRider((value) => ({ ...value, capacity: event.target.value }))} /></label>
@@ -1572,6 +1907,7 @@ function OrderList({
           <div>
             <strong>Order {order.id.slice(0, 8)}</strong>
             <span>{order.status} · {order.payment_status} · {currency(order.total)}</span>
+            {order.is_demo && <small className="demo-order-label">DEMO TRANSACTION · no money charged</small>}
             <small>{new Date(order.created_at).toLocaleString()}</small>
           </div>
           <div className="production-actions">

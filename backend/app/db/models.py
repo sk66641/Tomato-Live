@@ -44,6 +44,9 @@ class Rider(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     active_order_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
 
 
 class Restaurant(Base):
@@ -53,6 +56,9 @@ class Restaurant(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="Restaurant")
     lat: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     lng: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
 
 
 class WorkspaceApplication(Base):
@@ -93,6 +99,22 @@ class WorkspaceApplication(Base):
     )
 
 
+class DemoUser(Base):
+    __tablename__ = "demo_users"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    display_name: Mapped[str] = mapped_column(
+        String(80), nullable=False, default="Demo participant"
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+
 class MenuItem(Base):
     __tablename__ = "menu_items"
     __table_args__ = (
@@ -129,6 +151,9 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="PLACED")
     payment_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="PENDING"
+    )
+    is_demo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     razorpay_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

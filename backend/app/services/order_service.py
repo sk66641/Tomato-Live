@@ -65,7 +65,8 @@ async def create_order(
                 "IDEMPOTENCY_CONFLICT", "Idempotency key was used with another payload"
             )
         return await db.get(Order, existing.order_id)
-    if await db.get(Restaurant, payload.restaurant_id) is None:
+    restaurant = await db.get(Restaurant, payload.restaurant_id)
+    if restaurant is None or not restaurant.is_active:
         raise HTTPException(status_code=404, detail="Restaurant not found")
 
     if settings.app_env != "development" and (
@@ -116,6 +117,7 @@ async def create_order(
         customer_id=customer_id,
         restaurant_id=payload.restaurant_id,
         total=total,
+        is_demo=settings.demo_mode,
         pickup_lat=payload.pickup_lat,
         pickup_lng=payload.pickup_lng,
         dropoff_lat=payload.dropoff_lat,

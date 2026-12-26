@@ -17,6 +17,21 @@ export interface WorkspaceApplication {
   updated_at: string;
 }
 
+export interface DemoUser {
+  id: string;
+  display_name: string;
+  is_active: boolean;
+  created_at: string;
+  last_seen_at: string;
+}
+
+export interface RiderProfile {
+  id: string;
+  capacity: number;
+  active_order_count: number;
+  is_active: boolean;
+}
+
 export interface Actor {
   id: string;
   token: string;
@@ -48,6 +63,7 @@ export interface OrderOut {
   restaurant_id: string;
   rider_id: string | null;
   payment_status: string;
+  is_demo: boolean;
   eta_seconds: number | null;
   surge_multiplier: number;
   created_at: string;

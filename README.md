@@ -134,6 +134,52 @@ Customer workspace; Restaurant and Delivery Partner workspaces require an
 approved application. Customers can browse available menu items, place orders,
 and pay through Razorpay Checkout.
 
+### Open evaluation mode
+
+`DEMO_MODE` is off by default. To offer public evaluation, run a separate API
+deployment with `DEMO_MODE=true` and point its `DEMO_DATABASE_URL` and
+`DEMO_REDIS_URL` to dedicated, empty demo services. Never point either demo
+service at production data or Redis. The API refuses demo mode unless both
+URLs are configured and distinct from `DATABASE_URL` and `REDIS_URL`; outside
+development the demo database must be PostgreSQL and demo Redis must be remote.
+Configure the deployment's normal database and Redis variables as separate
+valid service URLs as well; demo-mode application traffic, migrations, and the
+worker use the demo URLs.
+
+On the demo deployment:
+
+1. Keep Supabase authentication configured as usual. Every verified signed-in
+   user can select Customer, Restaurant, Delivery Partner, or Administrator;
+   this does not change Supabase metadata or grant roles on the production API.
+2. Set `DEMO_MODE=true`, configure isolated demo database and Redis URLs, and
+   keep `SUPABASE_SERVICE_ROLE_KEY` unset.
+3. Before starting the API, apply migrations and seed the isolated dataset:
+
+   ```sh
+   cd backend
+   alembic upgrade head
+   python -m app.seed_demo
+   ```
+
+4. Build the frontend with `VITE_API_BASE_URL` pointing to this demo API. Keep
+   Supabase public URL/anon-key configuration as usual. Do not send live
+   Razorpay credentials to the demo deployment.
+
+The seed command is idempotent and only runs when demo mode is enabled. It
+creates synthetic restaurants, menus, and a delivery partner. Demo orders are
+marked as demo transactions; checkout is completed internally without Razorpay
+or a charge. External payment webhooks and external support AI providers are
+disabled in demo mode. No user email or Supabase subject is stored in the demo
+user registry; it stores a keyed identifier for demo administration.
+Each signed-in account receives a separate synthetic customer identity and
+order history, while the seeded restaurant and delivery partner are shared so
+participants can exercise the same end-to-end operational workflow.
+
+To turn demo mode off, set `DEMO_MODE=false` and restart the API. The normal
+database, Redis, payment configuration, verified app-metadata role checks,
+ownership rules, and onboarding/approval flows remain in effect. Keep the
+demo deployment and its URLs separate from the production deployment.
+
 For production builds, set `VITE_API_BASE_URL`,
 `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` at build time. The frontend
 refuses production builds without those values; only HTTPS API URLs or `/` for
@@ -162,6 +208,8 @@ flow.
 |---|---|
 | `DATABASE_URL` | Async SQLAlchemy DSN; production uses `postgresql+asyncpg` |
 | `REDIS_URL` | Redis connection URL |
+| `DEMO_MODE` | Enables the isolated open-evaluation environment; defaults to `false` |
+| `DEMO_DATABASE_URL` / `DEMO_REDIS_URL` | Required, separate database and Redis targets when demo mode is enabled |
 | `APP_ENV` | `development`, `staging`, or `production`; non-development modes validate deployment settings |
 | `SUPABASE_URL` | Supabase project URL used for JWKS token verification |
 | `SUPABASE_JWT_AUDIENCE` | Expected JWT audience (default `authenticated`) |
@@ -204,6 +252,9 @@ Active order ETA updates are published to the order tracking channel.
 
 - `GET /api/me` returns the verified Supabase user ID, selected role, and
   server-granted roles.
+- With `DEMO_MODE=true`, `/api/me` returns synthetic workspace identities and
+  any authenticated user can select all four workspaces; `/api/admin/demo-users`
+  manages access to demo participants only.
 - `GET /api/workspace-applications/mine` and the restaurant/rider `POST`
   application endpoints support onboarding.
 - `/api/admin/workspace-applications` lets admins review and approve/reject

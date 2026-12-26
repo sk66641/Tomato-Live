@@ -76,6 +76,7 @@ async def dispatch_order(db_factory, redis, order_id: str) -> None:
             riders = await db.scalars(
                 select(Rider).where(
                     Rider.id.in_(alive_ids),
+                    Rider.is_active.is_(True),
                     Rider.active_order_count < Rider.capacity,
                 )
             )
@@ -197,6 +198,8 @@ async def accept_offer(db_factory, redis, rider_id: str, offer_id: str) -> dict:
 
         if order is None or rider is None or offer is None:
             raise HTTPException(status_code=404, detail="Offer not found")
+        if not rider.is_active:
+            raise HTTPException(status_code=403, detail="Delivery partner is disabled")
         now = utcnow()
         expiry = offer.expires_at
         if expiry.tzinfo is None:

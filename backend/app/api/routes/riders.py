@@ -28,8 +28,11 @@ async def update_location(
     db: AsyncSession = Depends(get_db),
 ):
     _check_rider(user, rider_id)
-    if await db.get(Rider, rider_id) is None:
+    rider = await db.get(Rider, rider_id)
+    if rider is None:
         raise HTTPException(status_code=404, detail="Rider not found")
+    if not rider.is_active:
+        raise HTTPException(status_code=403, detail="Delivery partner is disabled")
     await store_location(
         request.app.state.redis,
         db,
@@ -47,6 +50,11 @@ async def list_offers(
     db: AsyncSession = Depends(get_db),
 ):
     _check_rider(user, rider_id)
+    rider = await db.get(Rider, rider_id)
+    if rider is None:
+        raise HTTPException(status_code=404, detail="Rider not found")
+    if not rider.is_active:
+        raise HTTPException(status_code=403, detail="Delivery partner is disabled")
     now = datetime.now(timezone.utc)
     offers = await db.scalars(
         select(DispatchOffer).where(

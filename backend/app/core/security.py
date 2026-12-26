@@ -1,7 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-from typing import Annotated, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 import jwt
 from fastapi import Depends, Header, HTTPException
@@ -17,6 +17,26 @@ class UserContext(TypedDict):
     id: str
     role: str
     roles: list[str]
+    demo_mode: NotRequired[bool]
+    demo_user_key: NotRequired[str]
+    demo_workspace_ids: NotRequired[dict[str, str]]
+
+
+def _demo_user_context(user_id: str, workspace: str | None) -> UserContext:
+    from app.core.demo import demo_user_key, demo_workspace_ids_for_user
+
+    active_role = workspace or "customer"
+    if active_role not in APPLICATION_ROLES:
+        raise HTTPException(status_code=403, detail="Invalid demo workspace")
+    workspace_ids = demo_workspace_ids_for_user(user_id, settings.jwt_secret)
+    return {
+        "id": workspace_ids[active_role],
+        "role": active_role,
+        "roles": sorted(APPLICATION_ROLES),
+        "demo_mode": True,
+        "demo_user_key": demo_user_key(user_id, settings.jwt_secret),
+        "demo_workspace_ids": workspace_ids,
+    }
 
 
 def create_access_token(user_id: str, role: str, expires_minutes: int = 60) -> str:
@@ -59,9 +79,11 @@ def decode_access_token(
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
-    if not isinstance(claims.get("sub"), str) or not isinstance(
-        claims.get("role"), str
-    ):
+    if not isinstance(claims.get("sub"), str):
+        raise HTTPException(status_code=401, detail="Invalid token claims")
+    if settings.demo_mode:
+        return _demo_user_context(claims["sub"], workspace)
+    if not isinstance(claims.get("role"), str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
     if claims["role"] not in APPLICATION_ROLES:
         raise HTTPException(status_code=403, detail="Application role not assigned")
@@ -77,7 +99,12 @@ def decode_access_token(
 async def decode_access_token_async(
     token: str | None, workspace: str | None = None
 ) -> UserContext:
-    return await asyncio.to_thread(decode_access_token, token, workspace)
+    user = await asyncio.to_thread(decode_access_token, token, workspace)
+    if user.get("demo_mode"):
+        from app.services.demo_service import ensure_demo_user_active
+
+        await ensure_demo_user_active(user["demo_user_key"])
+    return user
 
 
 def _decode_supabase_access_token(
@@ -149,6 +176,8 @@ def _decode_supabase_access_token(
     user_id = claims.get("sub")
     if not isinstance(user_id, str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
+    if settings.demo_mode:
+        return _demo_user_context(user_id, workspace)
     preferred_role = app_metadata.get("tomato_role")
     active_role = workspace or (
         preferred_role

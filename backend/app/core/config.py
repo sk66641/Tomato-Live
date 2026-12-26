@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     app_env: Literal["development", "staging", "production"] = "development"
     database_url: str = "sqlite+aiosqlite:///./tomato.db"
     redis_url: str = "redis://localhost:6379/0"
+    demo_mode: bool = False
+    demo_database_url: str | None = None
+    demo_redis_url: str | None = None
     jwt_secret: str = "development-only-change-me-use-at-least-32-bytes"
     jwt_algorithm: str = "HS256"
     webhook_secret: str = "whsec_aiopen_r2_test"
@@ -35,12 +38,82 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 
+    @property
+    def active_database_url(self) -> str:
+        if self.demo_mode:
+            assert self.demo_database_url is not None
+            return self.demo_database_url
+        return self.database_url
+
+    @property
+    def active_redis_url(self) -> str:
+        if self.demo_mode:
+            assert self.demo_redis_url is not None
+            return self.demo_redis_url
+        return self.redis_url
+
     @model_validator(mode="after")
     def validate_production_settings(self) -> Self:
+        problems = []
+        if self.demo_mode:
+            if self.app_env != "development" and (
+                len(self.jwt_secret.encode()) < 32
+                or self.jwt_secret == "development-only-change-me-use-at-least-32-bytes"
+            ):
+                problems.append(
+                    "JWT_SECRET must be a non-default secret of at least 32 bytes "
+                    "when demo mode is enabled"
+                )
+            if not self.demo_database_url or not self.demo_redis_url:
+                problems.append(
+                    "DEMO_DATABASE_URL and DEMO_REDIS_URL are required when "
+                    "DEMO_MODE is enabled"
+                )
+            else:
+                live_database = urlparse(self.database_url)
+                demo_database = urlparse(self.demo_database_url)
+                if (
+                    live_database.hostname == demo_database.hostname
+                    and live_database.port == demo_database.port
+                    and live_database.path == demo_database.path
+                ):
+                    problems.append(
+                        "DEMO_DATABASE_URL must identify a separate database"
+                    )
+
+                live_redis = urlparse(self.redis_url)
+                demo_redis = urlparse(self.demo_redis_url)
+                if (
+                    live_redis.hostname == demo_redis.hostname
+                    and live_redis.port == demo_redis.port
+                    and live_redis.path == demo_redis.path
+                ):
+                    problems.append(
+                        "DEMO_REDIS_URL must identify a separate Redis database"
+                    )
+                if self.app_env != "development" and (
+                    not self.demo_database_url.startswith("postgresql+asyncpg://")
+                    or not demo_database.hostname
+                ):
+                    problems.append(
+                        "DEMO_DATABASE_URL must use postgresql+asyncpg outside development"
+                    )
+                if self.app_env != "development" and (
+                    demo_redis.scheme not in {"redis", "rediss"}
+                    or not demo_redis.hostname
+                    or demo_redis.hostname in {"localhost", "127.0.0.1", "::1"}
+                ):
+                    problems.append(
+                        "DEMO_REDIS_URL must use a remote Redis service outside development"
+                    )
+            if self.razorpay_key_id and not self.razorpay_key_id.startswith("rzp_test_"):
+                problems.append("DEMO_MODE only permits Razorpay test credentials")
+
         if self.app_env == "development":
+            if problems:
+                raise ValueError("Invalid demo configuration: " + "; ".join(problems))
             return self
 
-        problems = []
         database = urlparse(self.database_url)
         if (
             not self.database_url.startswith("postgresql+asyncpg://")
@@ -68,18 +141,19 @@ class Settings(BaseSettings):
             problems.append("SUPABASE_URL must be an HTTPS project URL")
         if not self.supabase_jwt_audience:
             problems.append("SUPABASE_JWT_AUDIENCE is required")
-        key_prefix = "rzp_live_" if self.app_env == "production" else "rzp_test_"
-        if not self.razorpay_key_id or not self.razorpay_key_id.startswith(key_prefix):
-            problems.append(f"RAZORPAY_KEY_ID must start with {key_prefix}")
-        if not self.razorpay_key_secret:
-            problems.append("RAZORPAY_KEY_SECRET is required")
-        if (
-            not self.razorpay_webhook_secret
-            or len(self.razorpay_webhook_secret.encode()) < 32
-        ):
-            problems.append(
-                "RAZORPAY_WEBHOOK_SECRET must be set and at least 32 bytes"
-            )
+        if not self.demo_mode:
+            key_prefix = "rzp_live_" if self.app_env == "production" else "rzp_test_"
+            if not self.razorpay_key_id or not self.razorpay_key_id.startswith(key_prefix):
+                problems.append(f"RAZORPAY_KEY_ID must start with {key_prefix}")
+            if not self.razorpay_key_secret:
+                problems.append("RAZORPAY_KEY_SECRET is required")
+            if (
+                not self.razorpay_webhook_secret
+                or len(self.razorpay_webhook_secret.encode()) < 32
+            ):
+                problems.append(
+                    "RAZORPAY_WEBHOOK_SECRET must be set and at least 32 bytes"
+                )
         if self.enable_eval_hooks:
             problems.append("ENABLE_EVAL_HOOKS must be false")
         if not self.rate_limit_enabled:

@@ -30,6 +30,7 @@ class OrderOut(BaseModel):
     restaurant_id: str
     rider_id: str | None
     payment_status: str
+    is_demo: bool
     eta_seconds: int | None
     surge_multiplier: float
     created_at: datetime
@@ -44,6 +45,7 @@ class RestaurantOut(BaseModel):
     name: str
     lat: float
     lng: float
+    is_active: bool
 
 
 class RestaurantCreate(BaseModel):
@@ -68,9 +70,45 @@ class RestaurantProfileUpdate(BaseModel):
         return self
 
 
+class RestaurantAdminUpdate(RestaurantProfileUpdate):
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def require_valid_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        for field in ("name", "lat", "lng", "is_active"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
 class RiderCreate(BaseModel):
     id: str = Field(min_length=1, max_length=36)
     capacity: int = Field(default=1, ge=1, le=10)
+
+
+class RiderOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    capacity: int
+    active_order_count: int
+    is_active: bool
+
+
+class RiderUpdate(BaseModel):
+    capacity: int | None = Field(default=None, ge=1, le=10)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def require_valid_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("At least one field is required")
+        for field in ("capacity", "is_active"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
 
 
 class RestaurantApplicationCreate(BaseModel):
@@ -104,6 +142,20 @@ class WorkspaceApplicationOut(BaseModel):
 class WorkspaceApplicationReview(BaseModel):
     decision: Literal["approved", "rejected"]
     review_notes: str | None = Field(default=None, max_length=1000)
+
+
+class DemoUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    display_name: str
+    is_active: bool
+    created_at: datetime
+    last_seen_at: datetime
+
+
+class DemoUserUpdate(BaseModel):
+    is_active: bool
 
 
 class MenuItemCreate(BaseModel):
