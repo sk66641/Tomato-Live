@@ -82,6 +82,32 @@ def _decode_supabase_access_token(token: str) -> dict[str, str]:
             status_code=503,
             detail="Authentication verification temporarily unavailable",
         ) from exc
+    except jwt.PyJWKClientError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail=(
+                "No matching Supabase signing key; verify SUPABASE_URL matches "
+                "the token issuer"
+            ),
+        ) from exc
+    except jwt.InvalidIssuerError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token issuer does not match SUPABASE_URL",
+        ) from exc
+    except jwt.InvalidAudienceError as exc:
+        raise HTTPException(
+            status_code=401,
+            detail="Supabase token audience does not match SUPABASE_JWT_AUDIENCE",
+        ) from exc
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=401, detail="Supabase access token expired"
+        ) from exc
+    except jwt.InvalidSignatureError as exc:
+        raise HTTPException(
+            status_code=401, detail="Invalid Supabase token signature"
+        ) from exc
     except jwt.PyJWTError as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
 
