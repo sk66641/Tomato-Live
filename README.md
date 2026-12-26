@@ -78,18 +78,19 @@ The API container defaults to `APP_ENV=production`; local Compose explicitly
 uses development settings.
 
 Set `SUPABASE_URL` to the project URL. The API validates Supabase access tokens
-against the project's JWKS and requires the `authenticated` audience and
-`app_metadata.tomato_role` claim. Assign `customer`, `restaurant`, `rider`, or
-`admin` using a trusted server-side Supabase Admin API process or auth hook;
-never let users set this role in `user_metadata` or from the browser. A role
-change takes effect after the user refreshes their token or signs in again.
+against the project's JWKS and requires the `authenticated` audience. Users
+without an `app_metadata.tomato_role` are treated as customers; explicitly
+assign `restaurant`, `rider`, or `admin` using a trusted server-side Supabase
+Admin API process or auth hook. Never let users set elevated roles in
+`user_metadata` or from the browser. A role change takes effect after the user
+refreshes their token or signs in again.
 
 If `GET /api/me` returns `401`, check that the backend `SUPABASE_URL` and
 frontend `VITE_SUPABASE_URL` point to the same Supabase project, then sign out
-and sign in again to get a fresh access token. If it returns `403` with
-`Application role not assigned`, add the required `tomato_role` to that user's
-server-managed `app_metadata` and refresh the token; the Supabase user record's
-`provider` metadata does not assign an application role.
+and sign in again to get a fresh access token. A `403` indicates the token has
+an unsupported explicit `tomato_role`; correct it through a trusted
+server-side process. `user_metadata` and the Supabase user's `provider`
+metadata do not assign an application role.
 
 ### Google sign-in
 
@@ -103,8 +104,9 @@ URIs; it has the form
 In **Authentication → URL Configuration**, add each frontend origin to the
 redirect URL allow list, including the production frontend origin and any local
 development origin. The frontend redirects back to its current origin after
-Google authentication. Google OAuth users still need a server-managed
-`app_metadata.tomato_role` before they can use the API.
+Google authentication. Google OAuth users without an explicitly assigned role receive
+the default customer role; restaurant, rider, and admin roles still require
+trusted server-side assignment.
 
 Razorpay orders are created by the backend from database menu prices in INR.
 The current amount is the menu subtotal; delivery fees, taxes, and discounts

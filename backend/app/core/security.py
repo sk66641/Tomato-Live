@@ -116,6 +116,8 @@ def _decode_supabase_access_token(token: str) -> dict[str, str]:
     user_id = claims.get("sub")
     if not isinstance(user_id, str):
         raise HTTPException(status_code=401, detail="Invalid token claims")
+    if role is None:
+        role = "customer"
     if not isinstance(role, str) or role not in APPLICATION_ROLES:
         raise HTTPException(status_code=403, detail="Application role not assigned")
     return {"id": user_id, "role": role}
