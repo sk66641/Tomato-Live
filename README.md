@@ -54,11 +54,14 @@ existing tables or data.
 
 The API is available at `http://localhost:8000`; OpenAPI docs are at `/docs`.
 The API root and `/health` endpoint return service status and can be used for
-Render health checks. The frontend uses the same Customer, Restaurant,
-Delivery Partner, and Admin application in development and production. Configure
-`VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`, then run
-it with `docker compose --profile frontend up --build` or
-`cd frontend && npm install && npm run dev`.
+Render health checks. Vite development runs the original map-based simulator;
+production builds use the authenticated Customer, Restaurant, Delivery Partner,
+and Admin application. Configure `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and
+`VITE_SUPABASE_ANON_KEY`, then run it with
+`docker compose --profile frontend up --build` or
+`cd frontend && npm install && npm run dev`. To initialize actors in the local
+simulator, set `ENABLE_EVAL_HOOKS=true` with `APP_ENV=development`; never enable
+that endpoint in a public deployment.
 
 ## Production setup
 

@@ -189,7 +189,7 @@ function SectionHeading({
   );
 }
 
-export function SandboxConsole() {
+function SandboxConsole() {
   const [sandbox, setSandbox] = useState<Sandbox | null>(() =>
     readStored(`${STORAGE_KEY}:sandbox`, null),
   );
@@ -2108,7 +2108,7 @@ async function createWebhookSignature(rawBody: string, timestamp: number, secret
 }
 
 function App() {
-  return <ProductionApp />;
+  return import.meta.env.PROD ? <ProductionApp /> : <SandboxConsole />;
 }
 
 export default App;
