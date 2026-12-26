@@ -528,6 +528,8 @@ export default function ProductionApp() {
   if (!user) {
     const roleMissing =
       userQuery.error instanceof ApiError && userQuery.error.status === 403;
+    const tokenRejected =
+      userQuery.error instanceof ApiError && userQuery.error.status === 401;
     return (
       <main className="production-auth">
         <section className="production-card production-auth-card">
@@ -535,6 +537,8 @@ export default function ProductionApp() {
           <h1>{roleMissing ? "Role assignment required" : "Unable to verify account"}</h1>
           <p>{roleMissing
             ? "Ask an administrator to set app_metadata.tomato_role to customer, restaurant, rider, or admin, then sign in again."
+            : tokenRejected
+              ? "The API rejected this session token. Verify that the backend SUPABASE_URL matches the project used by the frontend, then sign out and sign in again."
             : "The API could not verify this Supabase session. Check your connection or sign in again."}</p>
           {userQuery.error && <p className="production-error">{describeError(userQuery.error)}</p>}
           <button className="btn btn--secondary" onClick={() => void signOut()}>

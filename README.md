@@ -84,6 +84,13 @@ against the project's JWKS and requires the `authenticated` audience and
 never let users set this role in `user_metadata` or from the browser. A role
 change takes effect after the user refreshes their token or signs in again.
 
+If `GET /api/me` returns `401`, check that the backend `SUPABASE_URL` and
+frontend `VITE_SUPABASE_URL` point to the same Supabase project, then sign out
+and sign in again to get a fresh access token. If it returns `403` with
+`Application role not assigned`, add the required `tomato_role` to that user's
+server-managed `app_metadata` and refresh the token; the Supabase user record's
+`provider` metadata does not assign an application role.
+
 Razorpay orders are created by the backend from database menu prices in INR.
 The current amount is the menu subtotal; delivery fees, taxes, and discounts
 are not modeled yet.
